@@ -9,6 +9,7 @@
 
 // clues
 #include <clues/items/net.hxx>
+#include <clues/items/sockopt.hxx>
 #include <clues/private/kernel/msghdr.hxx>
 
 // Linux
@@ -661,6 +662,14 @@ void do_receive_unix(SocketCB cb) {
 	});
 }
 
+void getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen) {
+	::syscall(SYS_getsockopt, sockfd, level, optname, optval, optlen);
+}
+
+void setsockopt(int sockfd, int level, int optname, void *optval, socklen_t optlen) {
+	::syscall(SYS_setsockopt, sockfd, level, optname, optval, optlen);
+}
+
 void accept_conn(SocketCB cb) {
 	int sock = socket(AF_INET, SOCK_STREAM, 0);
 	sockaddr_in ip4;
@@ -711,6 +720,24 @@ bool check_getaddr_exit(const SC &sc) {
 	VERIFY(sc.addr.addr());
 	return true;
 }
+
+bool verify_getsockopt(const clues::GetSockOptSystemCall &sc, int level, int optname, socklen_t len) {
+	VERIFY(sc.sockfd.fd() == FIRST_FD);
+	VERIFY(sc.level.level() == clues::item::SockOptLevel::Level{level});
+	VERIFY(sc.name.valueAs<int>() == optname);
+	VERIFY(sc.optlen.value() == len);
+	return true;
+}
+
+bool verify_setsockopt(const clues::SetSockOptSystemCall &sc, int level, int optname, socklen_t len) {
+	VERIFY(sc.sockfd.fd() == FIRST_FD);
+	VERIFY(sc.level.level() == clues::item::SockOptLevel::Level{level});
+	VERIFY(sc.name.valueAs<int>() == optname);
+	VERIFY(sc.optlen.value() == (int)len);
+	return true;
+}
+
+
 
 const auto TESTS = std::array{
 	TestSpec{SystemCallNr::SOCKET, []() {
@@ -1579,6 +1606,107 @@ const auto TESTS = std::array{
 			})
 		},
 		"sendmmsg()",
+		{clues::ABI::I386}
+	},
+
+	/* for getsockopt/setsockopt we're restricting the coverage to one
+	 * option for each data type, otherwise we'd need to create hundreds
+	 * of extra tests */
+
+	TestSpec{SystemCallNr::GETSOCKOPT, []() {
+			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+			int val = 1;
+			socklen_t len = sizeof(val);
+			setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+			getsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
+		}, ENTRY_VERIFY_CB(GetBoolSockOptSystemCall, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+		}), EXIT_VERIFY_CB(GetBoolSockOptSystemCall, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+			VERIFY(*sc.optval.value() == 1);
+		}), IgnoreCalls::AUTO, {
+			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				auto val = alloc_struct32<int>();
+				*val = 1;
+				auto len = alloc_struct32<socklen_t>();
+				*len = sizeof(*val);
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, *len);
+				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
+			})
+		},
+		"bool"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, []() {
+#ifdef COSMOS_I386
+			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+			int val = 1;
+			socklen_t len = sizeof(val);
+			setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+			socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
+#endif
+		}, ENTRY_VERIFY_CB(SocketCall_GetBoolSockOpt, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+		}), EXIT_VERIFY_CB(SocketCall_GetBoolSockOpt, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+			VERIFY(*sc.optval.value() == 1);
+		}), IgnoreCalls{2}, {
+			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				auto val = alloc_struct32<int>();
+				*val = 1;
+				auto len = alloc_struct32<socklen_t>();
+				*len = sizeof(*val);
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, *len);
+				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
+			})
+		},
+		"getsockopt(bool)",
+		{clues::ABI::I386}
+	},
+	TestSpec{SystemCallNr::SETSOCKOPT, []() {
+			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+			int val = 1;
+			socklen_t len = sizeof(val);
+			setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+		}, ENTRY_VERIFY_CB(SetBoolSockOptSystemCall, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+		}), EXIT_VERIFY_CB(SetBoolSockOptSystemCall, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+			VERIFY(*sc.optval.value() == 1);
+		}), IgnoreCalls::AUTO, {
+			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				auto val = alloc_struct32<int>();
+				*val = 1;
+				int len = sizeof(*val);
+				syscall32(SyscallNr32::SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
+			})
+		},
+		"bool"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, []() {
+#ifdef COSMOS_I386
+			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+			int val = 1;
+			socklen_t len = sizeof(val);
+			socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+#endif
+		}, ENTRY_VERIFY_CB(SocketCall_SetBoolSockOpt, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+		}), EXIT_VERIFY_CB(SocketCall_SetBoolSockOpt, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+			VERIFY(*sc.optval.value() == 1);
+		}), IgnoreCalls{1}, {
+			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				auto val = alloc_struct32<int>();
+				*val = 1;
+				int len = sizeof(*val);
+				socketcall32(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
+			})
+		},
+		"setsockopt(bool)",
 		{clues::ABI::I386}
 	},
 };
