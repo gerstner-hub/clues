@@ -36,6 +36,10 @@ struct SocketFD :
 };
 
 /// Pass-by-value address length `socklen_t` for socket-related system calls.
+/**
+ * Note that userspace treats `socklen_t` as unsigned, while the kernel ABI
+ * treats it as signed. This can cause confusion ...
+ **/
 struct AddressLength :
 		public IntValue {
 	explicit AddressLength() :
