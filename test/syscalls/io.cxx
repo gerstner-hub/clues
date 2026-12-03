@@ -121,7 +121,7 @@ void call_pselect32(const SyscallNr32 nr = SyscallNr32::PSELECT6) {
 }
 #endif
 
-void verify_select_base_entry(const clues::SelectSystemCallBase &sc, bool &good) {
+bool verify_select_base_entry(const clues::SelectSystemCallBase &sc) {
 	VERIFY(sc.nfds.value() == 1024);
 	VERIFY(sc.readfds.requestSet().has_value());
 	VERIFY(!sc.readfds.eventSet().has_value());
@@ -137,20 +137,21 @@ void verify_select_base_entry(const clues::SelectSystemCallBase &sc, bool &good)
 	VERIFY(!writeset.isSet(SECOND_FD));
 	VERIFY(!writeset.isSet(FIRST_FD));
 	VERIFY(writeset.isSet(cosmos::FileNum{1023}));
+	return true;
 }
 
-void verify_select_entry(const clues::SelectSystemCall &sc, bool &good,
-		bool is_old_select=false) {
-	verify_select_base_entry(sc, good);
+bool verify_select_entry(const clues::SelectSystemCall &sc, bool is_old_select=false) {
+	VERIFY(verify_select_base_entry(sc));
 	VERIFY(sc.old_args.has_value() == is_old_select);
 	VERIFY(sc.timeout.val().has_value());
 	VERIFY(!sc.timeout.remaining().has_value());
 	const auto &tv = *sc.timeout.val();
 	VERIFY(tv.tv_sec == 50);
 	VERIFY(tv.tv_usec == 100);
+	return true;
 }
 
-void verify_select_base_exit(const clues::SelectSystemCallBase &sc, bool &good) {
+bool verify_select_base_exit(const clues::SelectSystemCallBase &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.readfds.requestSet().has_value());
 	VERIFY(sc.readfds.eventSet().has_value());
@@ -166,19 +167,20 @@ void verify_select_base_exit(const clues::SelectSystemCallBase &sc, bool &good) 
 	VERIFY(!writeset.isSet(SECOND_FD));
 	VERIFY(!writeset.isSet(FIRST_FD));
 	VERIFY(writeset.isSet(cosmos::FileNum{1023}));
+	return true;
 }
 
-void verify_select_exit(const clues::SelectSystemCall &sc, bool &good,
-		bool is_old_select=false) {
-	verify_select_base_exit(sc, good);
+bool verify_select_exit(const clues::SelectSystemCall &sc, bool is_old_select=false) {
+	VERIFY(verify_select_base_exit(sc));
 	VERIFY(sc.old_args.has_value() == is_old_select);
 
 	VERIFY(sc.timeout.val().has_value());
 	VERIFY(sc.timeout.remaining().has_value());
+	return true;
 }
 
-void verify_pselect_entry(const clues::PSelectSystemCall &sc, bool &good) {
-	verify_select_base_entry(sc, good);
+bool verify_pselect_entry(const clues::PSelectSystemCall &sc) {
+	VERIFY(verify_select_base_entry(sc));
 	VERIFY(sc.timeout.spec().has_value());
 	VERIFY(!sc.timeout.remaining().has_value());
 	const auto &ts = *sc.timeout.spec();
@@ -189,12 +191,14 @@ void verify_pselect_entry(const clues::PSelectSystemCall &sc, bool &good) {
 	VERIFY(set.isSet(cosmos::signal::INTERRUPT));
 	VERIFY(set.isSet(cosmos::signal::QUIT));
 	VERIFY(!set.isSet(cosmos::signal::SEGV));
+	return true;
 }
 
-void verify_pselect_exit(const clues::PSelectSystemCall &sc, bool &good) {
-	verify_select_base_exit(sc, good);
+bool verify_pselect_exit(const clues::PSelectSystemCall &sc) {
+	VERIFY(verify_select_base_exit(sc));
 	VERIFY(sc.timeout.spec().has_value());
 	VERIFY(sc.timeout.remaining().has_value());
+	return true;
 }
 
 void call_epoll_wait(std::function<void (int)> wait) {
@@ -215,12 +219,13 @@ void call_epoll_wait(std::function<void (int)> wait) {
 	wait(efd);
 }
 
-void verify_epoll_wait_entry(const clues::EPollWaitSystemCallBase &sc, bool &good) {
+bool verify_epoll_wait_entry(const clues::EPollWaitSystemCallBase &sc) {
 	VERIFY(sc.epoll_fd.fd() == FIRST_FD);
 	VERIFY(sc.max_events.value() == 2);
+	return true;
 }
 
-void verify_epoll_wait_exit(const clues::EPollWaitSystemCallBase &sc, bool &good) {
+bool verify_epoll_wait_exit(const clues::EPollWaitSystemCallBase &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.events_ready.value() == 2);
 	const auto &events = sc.events.events();
@@ -231,6 +236,7 @@ void verify_epoll_wait_exit(const clues::EPollWaitSystemCallBase &sc, bool &good
 	VERIFY(events[0].dataAsFD() == SECOND_FD);
 	VERIFY(events[1].flags() == Flags{OUTPUT});
 	VERIFY(events[1].dataAsFD() == THIRD_FD);
+	return true;
 }
 
 void call_poll(std::function<void (struct pollfd *fds)> poll_cb, const bool mem32 = false) {
@@ -255,7 +261,7 @@ void call_poll(std::function<void (struct pollfd *fds)> poll_cb, const bool mem3
 	poll_cb(fds);
 }
 
-void verify_poll_entry(const clues::PollSystemCallBase &sc, bool &good) {
+bool verify_poll_entry(const clues::PollSystemCallBase &sc) {
 	VERIFY(sc.nfds.value() == 2);
 	VERIFY(sc.fds.fds().size() == 2);
 	const auto &fds = sc.fds.fds();
@@ -267,6 +273,7 @@ void verify_poll_entry(const clues::PollSystemCallBase &sc, bool &good) {
 	using Events = clues::item::PollFDs::Events;
 	VERIFY(fd0.reqEvents() == Events{IN, RDHUP});
 	VERIFY(fd1.reqEvents() == Events{OUT, HUP});
+	return true;
 }
 
 void call_ppoll(std::function<void (struct pollfd *fds, sigset_t *ss)> ppoll_cb,
@@ -288,8 +295,8 @@ void call_ppoll(std::function<void (struct pollfd *fds, sigset_t *ss)> ppoll_cb,
 	}, mem32);
 }
 
-void verify_ppoll_entry(const clues::PPollSystemCall &sc, bool &good) {
-	verify_poll_entry(sc, good);
+bool verify_ppoll_entry(const clues::PPollSystemCall &sc) {
+	VERIFY(verify_poll_entry(sc));
 	const auto &ts = *sc.timeout.spec();
 	VERIFY(ts.tv_sec == 0);
 	VERIFY(ts.tv_nsec == 100000);
@@ -298,6 +305,7 @@ void verify_ppoll_entry(const clues::PPollSystemCall &sc, bool &good) {
 	VERIFY(set.isSet(cosmos::signal::USR1));
 	VERIFY(set.isSet(cosmos::signal::TERMINATE));
 	VERIFY(!set.isSet(cosmos::signal::SEGV));
+	return true;
 }
 
 const auto TESTS = std::array{
@@ -1071,9 +1079,9 @@ const auto TESTS = std::array{
 	TestSpec{SystemCallNr::SELECT, []() {
 			call_newselect(SYS_select);
 		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			verify_select_entry(sc, good);
+			VERIFY(verify_select_entry(sc));
 		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			verify_select_exit(sc, good);
+			VERIFY(verify_select_exit(sc));
 		}), IgnoreCalls{2}, {
 		}, "", {ABI::X86_64, ABI::AARCH64}
 	},
@@ -1083,9 +1091,9 @@ const auto TESTS = std::array{
 			call_newselect(SYS__newselect);
 #endif
 		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			verify_select_entry(sc, good);
+			VERIFY(verify_select_entry(sc));
 		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			verify_select_exit(sc, good);
+			VERIFY(verify_select_exit(sc));
 		}), IgnoreCalls{2}, {
 			I386_CROSS_ABI(IgnoreCalls{5}, []() {
 				int fd[2];
@@ -1148,9 +1156,9 @@ const auto TESTS = std::array{
 			syscall(SYS_select, &args);
 #	endif // I386
 		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			verify_select_entry(sc, good, true);
+			VERIFY(verify_select_entry(sc, true));
 		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			verify_select_exit(sc, good, true);
+			VERIFY(verify_select_exit(sc, true));
 		}), IgnoreCalls{2}, {
 			I386_CROSS_ABI(IgnoreCalls{6}, []() {
 				int fd[2];
@@ -1189,9 +1197,9 @@ const auto TESTS = std::array{
 	TestSpec{SystemCallNr::PSELECT6, []() {
 			call_pselect<>();
 		}, ENTRY_VERIFY_CB(PSelectSystemCall, {
-			verify_pselect_entry(sc, good);
+			VERIFY(verify_pselect_entry(sc));
 		}), EXIT_VERIFY_CB(PSelectSystemCall, {
-			verify_pselect_exit(sc, good);
+			VERIFY(verify_pselect_exit(sc));
 		}), IgnoreCalls{2}, {
 			I386_CROSS_ABI(IgnoreCalls{7}, []() {
 				call_pselect32<clues::timespec32>();
@@ -1205,9 +1213,9 @@ const auto TESTS = std::array{
 			call_pselect<clues::timespec64>(SYS_pselect6_time64);
 #endif
 		}, ENTRY_VERIFY_CB(PSelectSystemCall, {
-			verify_pselect_entry(sc, good);
+			VERIFY(verify_pselect_entry(sc));
 		}), EXIT_VERIFY_CB(PSelectSystemCall, {
-			verify_pselect_exit(sc, good);
+			VERIFY(verify_pselect_exit(sc));
 		}), IgnoreCalls{2}, {
 			I386_CROSS_ABI(IgnoreCalls{7}, []() {
 				call_pselect32<clues::timespec64>(SyscallNr32::PSELECT6_TIME64);
@@ -1280,9 +1288,9 @@ const auto TESTS = std::array{
 				epoll_wait(efd, ev, 2, 100);
 			});
 		}, ENTRY_VERIFY_CB(EPollWaitSystemCall, {
-			verify_epoll_wait_entry(sc, good);
+			VERIFY(verify_epoll_wait_entry(sc));
 		}), EXIT_VERIFY_CB(EPollWaitSystemCall, {
-			verify_epoll_wait_exit(sc, good);
+			VERIFY(verify_epoll_wait_exit(sc));
 			VERIFY(sc.timeout_ms.value() == 100);
 		}), IgnoreCalls{5}, {
 			I386_CROSS_ABI(IgnoreCalls{6}, []() {
@@ -1304,9 +1312,9 @@ const auto TESTS = std::array{
 				epoll_pwait(efd, ev, 2, 100, &ss);
 			});
 		}, ENTRY_VERIFY_CB(EPollPWaitSystemCall, {
-			verify_epoll_wait_entry(sc, good);
+			VERIFY(verify_epoll_wait_entry(sc));
 		}), EXIT_VERIFY_CB(EPollPWaitSystemCall, {
-			verify_epoll_wait_exit(sc, good);
+			VERIFY(verify_epoll_wait_exit(sc));
 			VERIFY(sc.timeout_ms.value() == 100);
 			VERIFY(sc.sigmask.sigset()->isSet(cosmos::signal::TERMINATE));
 		}), IgnoreCalls{5}, {
@@ -1334,9 +1342,9 @@ const auto TESTS = std::array{
 				epoll_pwait2(efd, ev, 2, &ts, &ss);
 			});
 		}, ENTRY_VERIFY_CB(EPollPWait2SystemCall, {
-			verify_epoll_wait_entry(sc, good);
+			VERIFY(verify_epoll_wait_entry(sc));
 		}), EXIT_VERIFY_CB(EPollPWait2SystemCall, {
-			verify_epoll_wait_exit(sc, good);
+			VERIFY(verify_epoll_wait_exit(sc));
 			const auto &ts = *sc.timeout.spec();
 			VERIFY(ts.tv_sec == 0);
 			VERIFY(ts.tv_nsec == 100000);
@@ -1364,7 +1372,7 @@ const auto TESTS = std::array{
 				::poll(fds, 2, 100);
 			});
 		}, ENTRY_VERIFY_CB(PollSystemCall, {
-			verify_poll_entry(sc, good);
+			VERIFY(verify_poll_entry(sc));
 			VERIFY(sc.timeout_ms.value() == 100);
 		}), EXIT_VERIFY_CB(PollSystemCall, {
 			VERIFY(sc.hasResultValue());
@@ -1386,7 +1394,7 @@ const auto TESTS = std::array{
 				::ppoll(fds, 2, &ts, ss);
 			});
 		}, ENTRY_VERIFY_CB(PPollSystemCall, {
-			verify_ppoll_entry(sc, good);
+			VERIFY(verify_ppoll_entry(sc));
 		}), EXIT_VERIFY_CB(PPollSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.events_ready.value() == 2);
@@ -1412,7 +1420,7 @@ const auto TESTS = std::array{
 			});
 #endif
 		}, ENTRY_VERIFY_CB(PPollSystemCall, {
-			verify_ppoll_entry(sc, good);
+			VERIFY(verify_ppoll_entry(sc));
 		}), EXIT_VERIFY_CB(PPollSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.events_ready.value() == 2);

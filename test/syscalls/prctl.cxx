@@ -246,7 +246,7 @@ const auto TESTS = std::array{
 				/* when the kernel is built without CHECKPOINT_RESTORE
 				 * then EPERM is returned here.
 				 */
-				return;
+				return true;
 			}
 
 			VERIFY(sc.hasResultValue());

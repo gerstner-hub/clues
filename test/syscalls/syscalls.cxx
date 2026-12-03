@@ -14,7 +14,7 @@ namespace {
 
 using ABI = clues::ABI;
 
-void verify_clock_nanosleep_entry(const clues::ClockNanoSleepSystemCall &sc, bool &good) {
+bool verify_clock_nanosleep_entry(const clues::ClockNanoSleepSystemCall &sc) {
 	VERIFY(sc.clockid.type() == cosmos::ClockType::MONOTONIC);
 	using enum clues::item::ClockNanoSleepFlags::Flag;
 	using Flags = clues::item::ClockNanoSleepFlags::Flags;
@@ -22,16 +22,18 @@ void verify_clock_nanosleep_entry(const clues::ClockNanoSleepSystemCall &sc, boo
 	const auto &sleep_time = *sc.time.spec();
 	VERIFY(sleep_time.tv_sec == 5);
 	VERIFY(sleep_time.tv_nsec == 500);
+	return true;
 }
 
-void verify_clock_nanosleep_exit(const clues::ClockNanoSleepSystemCall &sc, bool &good) {
+bool verify_clock_nanosleep_exit(const clues::ClockNanoSleepSystemCall &sc) {
 	VERIFY(!sc.hasErrorCode());
 	/* remain is unused when TIMER_ABSTIME is passed or
 	 * no EINTR occurred. */
 	VERIFY(!sc.remaining.spec());
+	return true;
 }
 
-void verify_futex_exit(const clues::FutexSystemCall &sc, bool &good) {
+bool verify_futex_exit(const clues::FutexSystemCall &sc) {
 	using FuxOp = clues::item::FutexOperation;
 	VERIFY(sc.operation.command() == FuxOp::Command::WAIT);
 	using enum FuxOp::Flag;
@@ -43,6 +45,7 @@ void verify_futex_exit(const clues::FutexSystemCall &sc, bool &good) {
 	const auto &ts = *sc.timeout->spec();
 	VERIFY(ts.tv_sec == 5);
 	VERIFY(ts.tv_nsec == 500);
+	return true;
 }
 
 const auto TESTS = std::array{
@@ -85,9 +88,9 @@ const auto TESTS = std::array{
 			 * stuff on 32-bit */
 			syscall(SYS_clock_nanosleep, CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, &ts);
 		}, ENTRY_VERIFY_CB(ClockNanoSleepSystemCall, {
-			verify_clock_nanosleep_entry(sc, good);
+			VERIFY(verify_clock_nanosleep_entry(sc));
 		}), EXIT_VERIFY_CB(ClockNanoSleepSystemCall, {
-			verify_clock_nanosleep_exit(sc, good);
+			VERIFY(verify_clock_nanosleep_exit(sc));
 		}), IgnoreCalls{0}, {
 			I386_CROSS_ABI(IgnoreCalls{1}, []() {
 				auto ts32 = alloc_struct32<clues::timespec32>();
@@ -109,9 +112,9 @@ const auto TESTS = std::array{
 			syscall(SYS_clock_nanosleep_time64, CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, &ts);
 #endif
 		}, ENTRY_VERIFY_CB(ClockNanoSleepSystemCall, {
-			verify_clock_nanosleep_entry(sc, good);
+			VERIFY(verify_clock_nanosleep_entry(sc));
 		}), EXIT_VERIFY_CB(ClockNanoSleepSystemCall, {
-			verify_clock_nanosleep_exit(sc, good);
+			VERIFY(verify_clock_nanosleep_exit(sc));
 		}), IgnoreCalls{}, {
 			I386_CROSS_ABI(IgnoreCalls{1}, []() {
 				auto ts = alloc_struct32<struct timespec>();
@@ -143,7 +146,7 @@ const auto TESTS = std::array{
 			ts.tv_nsec = 500;
 			syscall(SYS_futex, &fux, FUTEX_WAIT|FUTEX_CLOCK_REALTIME, 1, &ts);
 		}, ENTRY_VERIFY_CB(FutexSystemCall, {
-			verify_futex_exit(sc, good);
+			VERIFY(verify_futex_exit(sc));
 		}), EXIT_VERIFY_CB(FutexSystemCall, {
 			/* contrary to what the man page says, CLOCK_REALTIME
 			 * is _not_ supported (or not anymore) with
@@ -169,7 +172,7 @@ const auto TESTS = std::array{
 			syscall(SYS_futex_time64, &fux, FUTEX_WAIT|FUTEX_CLOCK_REALTIME, 1, &ts);
 #endif
 		}, ENTRY_VERIFY_CB(FutexSystemCall, {
-			verify_futex_exit(sc, good);
+			VERIFY(verify_futex_exit(sc));
 		}), EXIT_VERIFY_CB(FutexSystemCall, {
 			/* contrary to what the man page says, CLOCK_REALTIME
 			 * is _not_ supported (or not anymore) with

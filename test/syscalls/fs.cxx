@@ -13,7 +13,7 @@ namespace {
 
 /* shared entry check for faccessat1/2 */
 template <typename SC>
-void check_faccessat_entry(const SC &access_sc, bool &good) {
+bool check_faccessat_entry(const SC &access_sc) {
 	VERIFY(access_sc.dirfd.fd() == FIRST_FD);
 	VERIFY(access_sc.path.data() == "etc");
 
@@ -21,6 +21,7 @@ void check_faccessat_entry(const SC &access_sc, bool &good) {
 	using cosmos::fs::AccessChecks;
 	const AccessChecks checks{AccessCheck::READ_OK, AccessCheck::EXEC_OK};
 	VERIFY(access_sc.mode.checks() == checks);
+	return true;
 };
 
 const auto LINKPATH = "/tmp/clues-syscall-fs-symlink";
@@ -52,7 +53,7 @@ const auto TESTS = std::array{
 			auto dirfd = open("/", O_RDONLY|O_DIRECTORY);
 			syscall(SYS_faccessat, dirfd, "etc", R_OK|X_OK);
 		}, ENTRY_VERIFY_CB(FAccessAtSystemCall, {
-			check_faccessat_entry(sc, good);
+			VERIFY(check_faccessat_entry(sc));
 		}), EXIT_VERIFY_CB(FAccessAtSystemCall, {
 			VERIFY(!sc.hasErrorCode());
 		}), IgnoreCalls{1}, {
@@ -65,9 +66,7 @@ const auto TESTS = std::array{
 			auto dirfd = open("/", O_RDONLY|O_DIRECTORY);
 			syscall(SYS_faccessat2, dirfd, "etc", R_OK|X_OK, AT_EACCESS);
 		}, ENTRY_VERIFY_CB(FAccessAt2SystemCall, {
-			check_faccessat_entry(sc, good);
-			if (!good)
-				return;
+			VERIFY(check_faccessat_entry(sc));
 			using AtFlags = clues::item::AtFlagsValue::AtFlags;
 			using enum clues::item::AtFlagsValue::AtFlag;
 			VERIFY(sc.flags.flags() == AtFlags{EACCESS})

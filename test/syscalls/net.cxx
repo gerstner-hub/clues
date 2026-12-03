@@ -28,7 +28,7 @@ using SocketPairCB = std::function<void(int, int)>;
 constexpr auto NUM_MULTI_MSGS = 2;
 constexpr auto RECV_BUF_LEN = 1024;
 
-void check_socket_entry(const clues::SocketSystemCall &sc, bool &good) {
+bool check_socket_entry(const clues::SocketSystemCall &sc) {
 	VERIFY(sc.domain.domain() == clues::item::SocketDomain::INET6);
 	using SocketType = clues::item::SocketType;
 	VERIFY(sc.type.type() == SocketType::STREAM);
@@ -37,9 +37,10 @@ void check_socket_entry(const clues::SocketSystemCall &sc, bool &good) {
 	VERIFY(!flags[SocketType::CLOEXEC]);
 	VERIFY(sc.prot.raw() != 0);
 	VERIFY(std::holds_alternative<clues::item::SocketProtocol::IPProtocol>(sc.prot.prot()));
+	return true;
 }
 
-void check_socketpair_entry(const clues::SocketPairSystemCall &sc, bool &good) {
+bool check_socketpair_entry(const clues::SocketPairSystemCall &sc) {
 	VERIFY(sc.domain.domain() == clues::item::SocketDomain::UNIX);
 	using SocketType = clues::item::SocketType;
 	VERIFY(sc.type.type() == SocketType::DGRAM);
@@ -47,9 +48,10 @@ void check_socketpair_entry(const clues::SocketPairSystemCall &sc, bool &good) {
 	VERIFY(!flags[SocketType::NONBLOCK]);
 	VERIFY(flags[SocketType::CLOEXEC]);
 	VERIFY(sc.prot.raw() == 0);
+	return true;
 }
 
-void check_bind_entry(const clues::BindSystemCall &sc, bool &good) {
+bool check_bind_entry(const clues::BindSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == FIRST_FD);
 	VERIFY(sc.addrlen.value() > 2);
 	const auto &addr = sc.addr;
@@ -58,9 +60,10 @@ void check_bind_entry(const clues::BindSystemCall &sc, bool &good) {
 	const auto uaddr = std::get<cosmos::UnixAddress>(*addr.addr());
 	VERIFY(uaddr.isAbstract());
 	VERIFY(uaddr.getPath() == "clues-test");
+	return true;
 }
 
-void check_connect_entry(const clues::ConnectSystemCall &sc, bool &good) {
+bool check_connect_entry(const clues::ConnectSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == FIRST_FD);
 	VERIFY(sc.addrlen.value() == sizeof(sockaddr_in));
 	const auto &addr = sc.addr;
@@ -69,25 +72,28 @@ void check_connect_entry(const clues::ConnectSystemCall &sc, bool &good) {
 	const auto ip4 = std::get<cosmos::IP4Address>(*addr.addr());
 	VERIFY(ip4.addr().toHost() == INADDR_LOOPBACK);
 	VERIFY(ip4.port().toHost() == 1234);
+	return true;
 }
 
-void check_recv_entry(const clues::RecvSystemCall &sc, bool &good) {
+bool check_recv_entry(const clues::RecvSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == SECOND_FD);
 	VERIFY(sc.buf.availableBytes() == 0);
 	VERIFY(sc.count.value() == 128);
 	const auto flags = sc.flags.flags();
 	VERIFY(flags.count() == 1);
 	VERIFY(flags[clues::item::SendRecvFlags::NO_SIGNAL]);
+	return true;
 }
 
-void check_recv_exit(const clues::RecvSystemCall &sc, bool &good) {
+bool check_recv_exit(const clues::RecvSystemCall &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.buf.availableBytes() == 8);
 	VERIFY(std::string_view{(const char*)sc.buf.data().data(), sc.buf.data().size()}
 			== "testdata");
+	return true;
 }
 
-void check_send_entry(const clues::SendSystemCall &sc, bool &good) {
+bool check_send_entry(const clues::SendSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == FIRST_FD);
 	VERIFY(sc.buf.availableBytes() == 8);
 	const auto flags = sc.flags.flags();
@@ -95,25 +101,29 @@ void check_send_entry(const clues::SendSystemCall &sc, bool &good) {
 	VERIFY(flags[clues::item::SendRecvFlags::NO_SIGNAL]);
 	VERIFY(std::string_view{(const char*)sc.buf.data().data(), sc.buf.data().size()}
 			== "testdata");
+	return true;
 }
 
-void check_sendto_entry(const clues::SendToSystemCall &sc, bool &good) {
-	check_send_entry(sc, good);
+bool check_sendto_entry(const clues::SendToSystemCall &sc) {
+	VERIFY(check_send_entry(sc));
 	VERIFY(sc.addr.valid());
 	const auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
 	VERIFY(addr.getPath() == "recv");
+	return true;
 }
 
-void check_send_exit(const clues::SendSystemCall &sc, bool &good) {
+bool check_send_exit(const clues::SendSystemCall &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.written.value() == 8);
+	return true;
 }
 
-void check_recvfrom_exit(const clues::RecvFromSystemCall &sc, bool &good) {
-	check_recv_exit(sc, good);
+bool check_recvfrom_exit(const clues::RecvFromSystemCall &sc) {
+	VERIFY(check_recv_exit(sc));
 	VERIFY(sc.addr.valid());
 	const auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
 	VERIFY(addr.getPath() == "send");
+	return true;
 }
 
 size_t setup_unixaddr(sockaddr_un &unix) {
@@ -146,7 +156,7 @@ void do_send_unix(SocketPairCB cb) {
 	cb(socks[0], socks[1]);
 }
 
-void verify_unix_msg_header(const cosmos::ReceiveMessageHeader &header, bool &good, bool is_recv) {
+bool verify_unix_msg_header(const cosmos::ReceiveMessageHeader &header, bool is_recv) {
 	size_t count = 0;
 	for (const auto &cmsg: header) {
 		cosmos::UnixRightsMessage rights;
@@ -166,9 +176,10 @@ void verify_unix_msg_header(const cosmos::ReceiveMessageHeader &header, bool &go
 		count++;
 	}
 	VERIFY(count == 1);
+	return true;
 }
 
-void check_sendmsg_entry(const clues::SendMsgSystemCall &sc, bool &good) {
+bool check_sendmsg_entry(const clues::SendMsgSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == FIRST_FD);
 	VERIFY(sc.flags.flags() == clues::item::SendRecvFlags::MessageFlag::CONFIRM);
 	const auto &msg = sc.msg;
@@ -177,15 +188,17 @@ void check_sendmsg_entry(const clues::SendMsgSystemCall &sc, bool &good) {
 	VERIFY(msg.ioVector()[0].len == 1);
 	VERIFY(msg.ioVector()[0].filled == 1);
 	VERIFY(msg.controlData().size() > 0);
-	verify_unix_msg_header(*msg.header(), good, false);
+	VERIFY(verify_unix_msg_header(*msg.header(), false));
+	return true;
 }
 
-void check_sendmsg_exit(const clues::SendMsgSystemCall &sc, bool &good) {
+bool check_sendmsg_exit(const clues::SendMsgSystemCall &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.written.value() == 1);
+	return true;
 }
 
-void check_recvmsg_entry(const clues::RecvMsgSystemCall &sc, bool &good) {
+bool check_recvmsg_entry(const clues::RecvMsgSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == SECOND_FD);
 	VERIFY(sc.flags.flags() == clues::item::SendRecvFlags::MessageFlag::CLOEXEC);
 	const auto &msg = sc.msg;
@@ -194,9 +207,10 @@ void check_recvmsg_entry(const clues::RecvMsgSystemCall &sc, bool &good) {
 	VERIFY(msg.ioVector()[0].filled == 0);
 	VERIFY(msg.controlData().empty());
 	VERIFY(msg.header() == std::nullopt);
+	return true;
 }
 
-void check_recvmsg_exit(const clues::RecvMsgSystemCall &sc, bool &good) {
+bool check_recvmsg_exit(const clues::RecvMsgSystemCall &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.read.value() == 1);
 	const auto &msg = sc.msg;
@@ -205,10 +219,11 @@ void check_recvmsg_exit(const clues::RecvMsgSystemCall &sc, bool &good) {
 	VERIFY(msg.ioVector()[0].len == 1);
 	VERIFY(msg.ioVector()[0].filled == 1);
 	VERIFY(msg.ioVector()[0].data[0] == std::byte{77});
-	verify_unix_msg_header(*msg.header(), good, true);
+	VERIFY(verify_unix_msg_header(*msg.header(), true));
+	return true;
 }
 
-void check_send_multi_entry(const clues::SendMMsgSystemCall &sc, bool &good) {
+bool check_send_multi_entry(const clues::SendMMsgSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == FIRST_FD);
 	VERIFY(sc.num_msgs.value() == NUM_MULTI_MSGS);
 	VERIFY(sc.flags.flags() == clues::item::SendRecvFlags::MessageFlag::CONFIRM);
@@ -229,9 +244,10 @@ void check_send_multi_entry(const clues::SendMMsgSystemCall &sc, bool &good) {
 
 		first = false;
 	}
+	return true;
 }
 
-void check_send_multi_exit(const clues::SendMMsgSystemCall &sc, bool &good) {
+bool check_send_multi_exit(const clues::SendMMsgSystemCall &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.num_updated.value() == 2);
 
@@ -241,9 +257,11 @@ void check_send_multi_exit(const clues::SendMMsgSystemCall &sc, bool &good) {
 		VERIFY(*hdr.bytesSent() == (first ? 3 : 4));
 		first = false;
 	}
+
+	return true;
 }
 
-void check_recv_multi_entry(const clues::RecvMMsgSystemCall &sc, bool &good) {
+bool check_recv_multi_entry(const clues::RecvMMsgSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == SECOND_FD);
 	VERIFY(sc.flags.flags() == clues::item::SendRecvFlags::MessageFlag::CLOEXEC);
 	VERIFY(sc.num_msgs.value() == NUM_MULTI_MSGS);
@@ -259,9 +277,10 @@ void check_recv_multi_entry(const clues::RecvMMsgSystemCall &sc, bool &good) {
 	VERIFY(!msg1.bytesReceived());
 	const auto &msg2 = headers[1];
 	VERIFY(!msg2.bytesReceived());
+	return true;
 }
 
-void check_recv_multi_exit(const clues::RecvMMsgSystemCall &sc, bool &good) {
+bool check_recv_multi_exit(const clues::RecvMMsgSystemCall &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.flags.flags() == clues::item::SendRecvFlags::MessageFlag::CLOEXEC);
 	VERIFY(sc.num_msgs.value() == 2);
@@ -282,6 +301,7 @@ void check_recv_multi_exit(const clues::RecvMMsgSystemCall &sc, bool &good) {
 	const auto &vec2 = msg2.ioVector();
 	VERIFY(vec2.size() == 1);
 	VERIFY(vec2[0].data == std::vector<std::byte>{{std::byte{11}, std::byte{22}, std::byte{33}, std::byte{44}}});
+	return true;
 }
 
 template <bool USE_SOCKETCALL>
@@ -661,11 +681,12 @@ void accept_conn(SocketCB cb) {
 	}
 }
 
-void check_accept_entry(const clues::AcceptSystemCall &sc, bool &good) {
+bool check_accept_entry(const clues::AcceptSystemCall &sc) {
 	VERIFY(sc.sockfd.fd() == FIRST_FD);
+	return true;
 }
 
-void check_accept_exit(const clues::AcceptSystemCall &sc, bool &good) {
+bool check_accept_exit(const clues::AcceptSystemCall &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.new_fd.fd() == THIRD_FD);
 	VERIFY(*sc.addrlen.available() == *sc.addrlen.filled());
@@ -673,26 +694,29 @@ void check_accept_exit(const clues::AcceptSystemCall &sc, bool &good) {
 	VERIFY(sc.addr.domain() == clues::item::SocketDomain::Domain::INET);
 	VERIFY(sc.addr.addr().has_value());
 	VERIFY(std::holds_alternative<cosmos::IP4Address>(*sc.addr.addr()));
+	return true;
 }
 
 template <typename SC>
-void check_getaddr_entry(const SC &sc, bool &good, socklen_t addrlen) {
+bool check_getaddr_entry(const SC &sc, socklen_t addrlen) {
 	VERIFY(sc.sockfd.fd() == FIRST_FD);
 	VERIFY(sc.addrlen.available() == addrlen);
 	VERIFY(!sc.addr.addr());
+	return true;
 }
 
 template <typename SC>
-void check_getaddr_exit(const SC &sc, bool &good) {
+bool check_getaddr_exit(const SC &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.addr.addr());
+	return true;
 }
 
 const auto TESTS = std::array{
 	TestSpec{SystemCallNr::SOCKET, []() {
 			syscall(SYS_socket, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
 		}, ENTRY_VERIFY_CB(SocketSystemCall, {
-			check_socket_entry(sc, good);
+			VERIFY(check_socket_entry(sc));
 		}), EXIT_VERIFY_CB(SocketSystemCall, {
 			VERIFY(!sc.hasErrorCode());
 		}), IgnoreCalls{}, {
@@ -706,7 +730,7 @@ const auto TESTS = std::array{
 			socketcall(SYS_SOCKET, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_Socket, {
-			check_socket_entry(sc, good);
+			VERIFY(check_socket_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_Socket, {
 			VERIFY(!sc.hasErrorCode());
 		}), IgnoreCalls{}, {
@@ -721,7 +745,7 @@ const auto TESTS = std::array{
 			int sv[2];
 			syscall(SYS_socketpair, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
 		}, ENTRY_VERIFY_CB(SocketPairSystemCall, {
-			check_socketpair_entry(sc, good);
+			VERIFY(check_socketpair_entry(sc));
 		}), EXIT_VERIFY_CB(SocketPairSystemCall, {
 			VERIFY(sc.hasResultValue());
 			auto pair = sc.pair.pair();
@@ -740,7 +764,7 @@ const auto TESTS = std::array{
 			socketcall(SYS_SOCKETPAIR, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_SocketPair, {
-			check_socketpair_entry(sc, good);
+			VERIFY(check_socketpair_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_SocketPair, {
 			VERIFY(sc.hasResultValue());
 			auto pair = sc.pair.pair();
@@ -764,7 +788,7 @@ const auto TESTS = std::array{
 
 			}
 		}, ENTRY_VERIFY_CB(BindSystemCall, {
-			check_bind_entry(sc, good);
+			VERIFY(check_bind_entry(sc));
 		}), EXIT_VERIFY_CB(BindSystemCall, {
 			VERIFY(sc.hasResultValue());
 		}), IgnoreCalls{1}, {
@@ -785,7 +809,7 @@ const auto TESTS = std::array{
 			socketcall(SYS_BIND, sock, &unix, addrlen);
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_Bind, {
-			check_bind_entry(sc, good);
+			VERIFY(check_bind_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_Bind, {
 			VERIFY(sc.hasResultValue());
 		}), IgnoreCalls{1}, {
@@ -810,7 +834,7 @@ const auto TESTS = std::array{
 
 			}
 		}, ENTRY_VERIFY_CB(ConnectSystemCall, {
-			check_connect_entry(sc, good);
+			VERIFY(check_connect_entry(sc));
 		}), EXIT_VERIFY_CB(ConnectSystemCall, {
 			VERIFY(sc.hasResultValue());
 		}), IgnoreCalls{1}, {
@@ -835,7 +859,7 @@ const auto TESTS = std::array{
 			socketcall(SYS_CONNECT, sock, &ip4, sizeof(ip4));
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_Connect, {
-			check_connect_entry(sc, good);
+			VERIFY(check_connect_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_Connect, {
 			VERIFY(sc.hasResultValue());
 		}), IgnoreCalls{1}, {
@@ -911,10 +935,10 @@ const auto TESTS = std::array{
 			});
 #endif
 		}, ENTRY_VERIFY_CB(AcceptSystemCall, {
-			check_accept_entry(sc, good);
+			VERIFY(check_accept_entry(sc));
 			VERIFY(sc.flags.flags().none());
 		}), EXIT_VERIFY_CB(AcceptSystemCall, {
-			check_accept_exit(sc, good);
+			VERIFY(check_accept_exit(sc));
 		}), IgnoreCalls{6}, {
 			/* ACCEPT does not exist on I386, only ACCEPT4 */
 		},
@@ -930,12 +954,12 @@ const auto TESTS = std::array{
 						SOCK_CLOEXEC);
 			});
 		}, ENTRY_VERIFY_CB(AcceptSystemCall, {
-			check_accept_entry(sc, good);
+			VERIFY(check_accept_entry(sc));
 			const auto flags = sc.flags.flags();
 			VERIFY(flags.count() == 1);
 			VERIFY(flags[clues::item::AcceptFlags::Flag::CLOEXEC]);
 		}), EXIT_VERIFY_CB(AcceptSystemCall, {
-			check_accept_exit(sc, good);
+			VERIFY(check_accept_exit(sc));
 		}), IgnoreCalls{6}, {
 			I386_CROSS_ABI(IgnoreCalls{8}, []() {
 				accept_conn([](int sock) {
@@ -956,10 +980,10 @@ const auto TESTS = std::array{
 			});
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_Accept, {
-			check_accept_entry(sc, good);
+			VERIFY(check_accept_entry(sc));
 			VERIFY(sc.flags.flags().none());
 		}), EXIT_VERIFY_CB(SocketCall_Accept, {
-			check_accept_exit(sc, good);
+			VERIFY(check_accept_exit(sc));
 		}), IgnoreCalls{6}, {
 			I386_CROSS_ABI(IgnoreCalls{9}, []() {
 				accept_conn([](int sock) {
@@ -982,12 +1006,12 @@ const auto TESTS = std::array{
 			});
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_Accept, {
-			check_accept_entry(sc, good);
+			VERIFY(check_accept_entry(sc));
 			const auto flags = sc.flags.flags();
 			VERIFY(flags.count() == 1);
 			VERIFY(flags[clues::item::AcceptFlags::Flag::CLOEXEC]);
 		}), EXIT_VERIFY_CB(SocketCall_Accept, {
-			check_accept_exit(sc, good);
+			VERIFY(check_accept_exit(sc));
 		}), IgnoreCalls{6}, {
 			I386_CROSS_ABI(IgnoreCalls{9}, []() {
 				accept_conn([](int sock) {
@@ -1063,9 +1087,9 @@ const auto TESTS = std::array{
 				syscall(SYS_getsockname, sock, &unix, &len);
 			}
 		}, ENTRY_VERIFY_CB(GetSockNameSystemCall, {
-			check_getaddr_entry(sc, good, sizeof(sockaddr_un));
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_un)));
 		}), EXIT_VERIFY_CB(GetSockNameSystemCall, {
-			check_getaddr_exit(sc, good);
+			VERIFY(check_getaddr_exit(sc));
 			auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
 			// skip the null-byte
 			VERIFY(addr.getPath() == UNIX_PATH.substr(1));
@@ -1095,9 +1119,9 @@ const auto TESTS = std::array{
 				syscall(SYS_getpeername, sock, &ip, &len);
 			}
 		}, ENTRY_VERIFY_CB(GetPeerNameSystemCall, {
-			check_getaddr_entry(sc, good, sizeof(sockaddr_in));
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_in)));
 		}), EXIT_VERIFY_CB(GetPeerNameSystemCall, {
-			check_getaddr_exit(sc, good);
+			VERIFY(check_getaddr_exit(sc));
 			auto addr = std::get<cosmos::IP4Address>(
 					*sc.addr.addr());
 			VERIFY(addr.ipAsString() == "127.0.0.1");
@@ -1130,9 +1154,9 @@ const auto TESTS = std::array{
 			}
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_GetSockName, {
-			check_getaddr_entry(sc, good, sizeof(sockaddr_un));
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_un)));
 		}), EXIT_VERIFY_CB(SocketCall_GetSockName, {
-			check_getaddr_exit(sc, good);
+			VERIFY(check_getaddr_exit(sc));
 			auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
 			// skip the null-byte
 			VERIFY(addr.getPath() == UNIX_PATH.substr(1));
@@ -1166,9 +1190,9 @@ const auto TESTS = std::array{
 			}
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_GetPeerName, {
-			check_getaddr_entry(sc, good, sizeof(sockaddr_in));
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_in)));
 		}), EXIT_VERIFY_CB(SocketCall_GetPeerName, {
-			check_getaddr_exit(sc, good);
+			VERIFY(check_getaddr_exit(sc));
 			auto addr = std::get<cosmos::IP4Address>(
 					*sc.addr.addr());
 			VERIFY(addr.ipAsString() == "127.0.0.1");
@@ -1204,9 +1228,9 @@ const auto TESTS = std::array{
 						MSG_NOSIGNAL, (sockaddr*)&unix, &addrlen);
 			});
 		}, ENTRY_VERIFY_CB(RecvFromSystemCall, {
-			check_recv_entry(sc, good);
+			VERIFY(check_recv_entry(sc));
 		}), EXIT_VERIFY_CB(RecvFromSystemCall, {
-			check_recvfrom_exit(sc, good);
+			VERIFY(check_recvfrom_exit(sc));
 		}), IgnoreCalls{4}, {
 			I386_CROSS_ABI(IgnoreCalls{7}, []() {
 				do_receive_unix([](int sock) {
@@ -1233,9 +1257,9 @@ const auto TESTS = std::array{
 						MSG_NOSIGNAL, (sockaddr*)&unix, addrlen);
 			});
 		}, ENTRY_VERIFY_CB(SendToSystemCall, {
-			check_sendto_entry(sc, good);
+			VERIFY(check_sendto_entry(sc));
 		}), EXIT_VERIFY_CB(SendToSystemCall, {
-			check_send_exit(sc, good);
+			VERIFY(check_send_exit(sc));
 		}), IgnoreCalls{3}, {
 			I386_CROSS_ABI(IgnoreCalls{5}, []() {
 				do_send_unix([](int sock, int) {
@@ -1262,9 +1286,9 @@ const auto TESTS = std::array{
 		});
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_Recv, {
-			check_recv_entry(sc, good);
+			VERIFY(check_recv_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_Recv, {
-			check_recv_exit(sc, good);
+			VERIFY(check_recv_exit(sc));
 		}), IgnoreCalls{4}, {
 			I386_CROSS_ABI(IgnoreCalls{6}, []() {
 				do_receive_unix([](int sock) {
@@ -1290,9 +1314,9 @@ const auto TESTS = std::array{
 		});
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_RecvFrom, {
-			check_recv_entry(sc, good);
+			VERIFY(check_recv_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_RecvFrom, {
-			check_recvfrom_exit(sc, good);
+			VERIFY(check_recvfrom_exit(sc));
 		}), IgnoreCalls{4}, {
 			I386_CROSS_ABI(IgnoreCalls{8}, []() {
 				do_receive_unix([](int sock) {
@@ -1317,9 +1341,9 @@ const auto TESTS = std::array{
 		});
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_Send, {
-			check_send_entry(sc, good);
+			VERIFY(check_send_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_Send, {
-			check_send_exit(sc, good);
+			VERIFY(check_send_exit(sc));
 		}), IgnoreCalls{3}, {
 			I386_CROSS_ABI(IgnoreCalls{5}, []() {
 				do_send_unix([](int send_sock, int) {
@@ -1345,9 +1369,9 @@ const auto TESTS = std::array{
 		});
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_SendTo, {
-			check_sendto_entry(sc, good);
+			VERIFY(check_sendto_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_SendTo, {
-			check_send_exit(sc, good);
+			VERIFY(check_send_exit(sc));
 		}), IgnoreCalls{3}, {
 			I386_CROSS_ABI(IgnoreCalls{6}, []() {
 				do_send_unix([](int send_sock, int) {
@@ -1372,9 +1396,9 @@ const auto TESTS = std::array{
 
 			do_send_unix(send_recv_cb);
 		}, ENTRY_VERIFY_CB(RecvMsgSystemCall, {
-			check_recvmsg_entry(sc, good);
+			VERIFY(check_recvmsg_entry(sc));
 		}), EXIT_VERIFY_CB(RecvMsgSystemCall, {
-			check_recvmsg_exit(sc, good);
+			VERIFY(check_recvmsg_exit(sc));
 		}), IgnoreCalls::AUTO, {
 			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
@@ -1393,9 +1417,9 @@ const auto TESTS = std::array{
 
 			do_send_unix(send_recv_cb);
 		}, ENTRY_VERIFY_CB(SendMsgSystemCall, {
-			check_sendmsg_entry(sc, good);
+			VERIFY(check_sendmsg_entry(sc));
 		}), EXIT_VERIFY_CB(SendMsgSystemCall, {
-			check_sendmsg_exit(sc, good);
+			VERIFY(check_sendmsg_exit(sc));
 		}), IgnoreCalls::AUTO, {
 			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
@@ -1417,9 +1441,9 @@ const auto TESTS = std::array{
 		do_send_unix(send_recv_cb);
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_RecvMsg, {
-			check_recvmsg_entry(sc, good);
+			VERIFY(check_recvmsg_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_RecvMsg, {
-			check_recvmsg_exit(sc, good);
+			VERIFY(check_recvmsg_exit(sc));
 		// IgnoreCalls::AUTO won't work here, because of multiple
 		// socketcalls happening.
 		}), IgnoreCalls{4}, {
@@ -1444,9 +1468,9 @@ const auto TESTS = std::array{
 		do_send_unix(send_recv_cb);
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_SendMsg, {
-			check_sendmsg_entry(sc, good);
+			VERIFY(check_sendmsg_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_SendMsg, {
-			check_sendmsg_exit(sc, good);
+			VERIFY(check_sendmsg_exit(sc));
 		// IgnoreCalls::AUTO won't work here, because of multiple
 		// socketcalls happening.
 		}), IgnoreCalls{3}, {
@@ -1469,9 +1493,9 @@ const auto TESTS = std::array{
 
 			do_send_unix(send_recv_cb);
 		}, ENTRY_VERIFY_CB(RecvMMsgSystemCall, {
-			check_recv_multi_entry(sc, good);
+			VERIFY(check_recv_multi_entry(sc));
 		}), EXIT_VERIFY_CB(RecvMMsgSystemCall, {
-			check_recv_multi_exit(sc, good);
+			VERIFY(check_recv_multi_exit(sc));
 		}), IgnoreCalls::AUTO, {
 			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
@@ -1493,9 +1517,9 @@ const auto TESTS = std::array{
 		do_send_unix(send_recv_cb);
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_RecvMMsg, {
-			check_recv_multi_entry(sc, good);
+			VERIFY(check_recv_multi_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_RecvMMsg, {
-			check_recv_multi_exit(sc, good);
+			VERIFY(check_recv_multi_exit(sc));
 		// IgnoreCalls::AUTO won't work here, because of multiple
 		// socketcalls happening.
 		}), IgnoreCalls{4}, {
@@ -1518,9 +1542,9 @@ const auto TESTS = std::array{
 
 			do_send_unix(send_recv_cb);
 		}, ENTRY_VERIFY_CB(SendMMsgSystemCall, {
-			check_send_multi_entry(sc, good);
+			VERIFY(check_send_multi_entry(sc));
 		}), EXIT_VERIFY_CB(SendMMsgSystemCall, {
-			check_send_multi_exit(sc, good);
+			VERIFY(check_send_multi_exit(sc));
 		}), IgnoreCalls::AUTO, {
 			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
 				auto send_recv_cb = [](int send_sock, int) {
@@ -1540,9 +1564,9 @@ const auto TESTS = std::array{
 		do_send_unix(send_recv_cb);
 #endif
 		}, ENTRY_VERIFY_CB(SocketCall_SendMMsg, {
-			check_send_multi_entry(sc, good);
+			VERIFY(check_send_multi_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_SendMMsg, {
-			check_send_multi_exit(sc, good);
+			VERIFY(check_send_multi_exit(sc));
 		// IgnoreCalls::AUTO won't work here, because of multiple
 		// socketcalls happening.
 		}), IgnoreCalls{3}, {

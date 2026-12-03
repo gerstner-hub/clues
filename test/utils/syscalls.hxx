@@ -43,8 +43,6 @@ using namespace std::string_literals;
 
 using clues::SystemCall;
 using clues::Tracee;
-using TraceVerifyCB = std::function<void (Tracee &, const SystemCall &, bool &good)>;
-using SyscallInvoker = std::function<void (void)>;
 using clues::SystemCallNr;
 using clues::ForeignPtr;
 
@@ -55,6 +53,9 @@ enum class IgnoreCalls : size_t {
 	/* don't count system calls but wait for the first occurrence */
 	AUTO = SIZE_MAX
 };
+
+using TraceVerifyCB = std::function<bool (Tracee &, const SystemCall &)>;
+using SyscallInvoker = std::function<void (void)>;
 
 /*
  * for cross-ABI tracing tests like 32-bit emulation on x86-64, this specifies
@@ -215,44 +216,40 @@ bool is_valid_variable_ptr(const clues::SystemCall &sc, const clues::ForeignPtr 
 
 #define VERIFY(...) if (!(__VA_ARGS__)) { \
 	std::cerr << "check |" << #__VA_ARGS__ << "| failed\n"; \
-	good = false; \
-	return; \
+	return false; \
 }
 
 #define VERIFY_FALSE(expr) VERIFY(!(expr))
 
-#define ENTRY_VERIFY_CB(SYSTEM_CALL_TYPE, ...) [](Tracee &tracee, const SystemCall &_sc, bool &good) { \
+#define ENTRY_VERIFY_CB(SYSTEM_CALL_TYPE, ...) [](Tracee &tracee, const SystemCall &_sc) -> bool { \
 	(void)tracee; \
-	good = true; \
 	try { \
 		const auto &sc = downcast<clues::SYSTEM_CALL_TYPE>(_sc); \
 		__VA_ARGS__ \
+		return true; \
 	} catch (...) { \
-		good = false; \
 		throw; \
 	} \
 }
 
-#define ENTRY_VERIFY_CB_CAPTURE(CAPTURE, SYSTEM_CALL_TYPE, ...) [CAPTURE](Tracee &tracee, const SystemCall &_sc, bool &good) { \
+#define ENTRY_VERIFY_CB_CAPTURE(CAPTURE, SYSTEM_CALL_TYPE, ...) [CAPTURE](Tracee &tracee, const SystemCall &_sc) -> bool { \
 	(void)tracee; \
-	good = true; \
 	try { \
 		const auto &sc = downcast<clues::SYSTEM_CALL_TYPE>(_sc); \
 		__VA_ARGS__ \
+		return true; \
 	} catch (...) { \
-		good = false; \
 		throw; \
 	} \
 }
 
-#define EXIT_VERIFY_CB(SYSTEM_CALL_TYPE, ...) [](Tracee &tracee, const SystemCall &_sc, bool &good) { \
+#define EXIT_VERIFY_CB(SYSTEM_CALL_TYPE, ...) [](Tracee &tracee, const SystemCall &_sc) -> bool { \
 	(void)tracee; \
-	good = true; \
 	try { \
 		const auto &sc = downcast<clues::SYSTEM_CALL_TYPE>(_sc); \
 		__VA_ARGS__ \
+		return true; \
 	} catch (...) { \
-		good = false; \
 		throw; \
 	} \
 }
@@ -310,7 +307,7 @@ protected:
 			return;
 		}
 
-		m_enter_verify(tracee, call, m_entry_good);
+		m_entry_good = m_enter_verify(tracee, call);
 	}
 
 	void syscallExit(clues::Tracee &tracee,
@@ -344,7 +341,7 @@ protected:
 			return;
 		}
 
-		m_exit_verify(tracee, call, m_exit_good);
+		m_exit_good = m_exit_verify(tracee, call);
 		m_ran_cbs = true;
 	}
 

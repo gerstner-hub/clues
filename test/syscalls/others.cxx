@@ -7,13 +7,14 @@
 namespace {
 
 /* common verify function for the three uname system calls */
-void check_uname(const cosmos::Uname &uts, bool &good) {
+bool check_uname(const cosmos::Uname &uts) {
 	VERIFY(uts.sysName() == "Linux");
 	VERIFY(!uts.nodeName().empty());
 	VERIFY(!uts.release().empty());
 	VERIFY(!uts.version().empty());
 	VERIFY(!uts.machine().empty());
 	/* domainname can be empty */
+	return true;
 }
 
 const auto TESTS = std::array{
@@ -46,7 +47,7 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(UnameSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
-			check_uname(*sc.utsname.uname(), good);
+			VERIFY(check_uname(*sc.utsname.uname()));
 		}), IgnoreCalls{0}, {
 			I386_CROSS_ABI(IgnoreCalls{1}, []() {
 				auto uts = alloc_struct32<struct utsname>();
@@ -65,7 +66,7 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(UnameSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
-			check_uname(*sc.utsname.uname(), good);
+			VERIFY(check_uname(*sc.utsname.uname()));
 		}), IgnoreCalls{0}, {
 			I386_CROSS_ABI(IgnoreCalls{1}, []() {
 				/* use the current utsname struct, it is big enough */
@@ -87,7 +88,7 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(UnameSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
-			check_uname(*sc.utsname.uname(), good);
+			VERIFY(check_uname(*sc.utsname.uname()));
 		}), IgnoreCalls{0}, {
 			I386_CROSS_ABI(IgnoreCalls{1}, []() {
 				/* use the current utsname struct, it is big enough */
