@@ -1,0 +1,9 @@
+This file lists areas that will need attention once the bulk of system calls
+and features is finished.
+
+- socket options:
+  - support for more exotic options
+  - syncing against currently supported options in the kernel
+- sockets:
+  - sendmsg(), recvmsg() &friends : support for the plethora of ancillary
+    control messages that can turn up.
