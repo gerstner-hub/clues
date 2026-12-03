@@ -271,7 +271,7 @@ std::string SocketProtocol::label(const std::monostate) const {
 
 std::string SocketProtocol::str() const {
 	return std::visit([this](const auto prot) -> std::string {
-		const auto ret = label(prot);
+		const auto ret = this->label(prot);
 
 		if constexpr (std::is_same_v<decltype(ret), const std::string_view>) {
 			return std::string{ret};
