@@ -746,37 +746,42 @@ bool verify_setsockopt(const clues::SetSockOptSystemCall &sc, int level, int opt
 }
 
 const auto TESTS = std::array{
-	TestSpec{SystemCallNr::SOCKET, []() {
-			syscall(SYS_socket, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
+	TestSpec{SystemCallNr::SOCKET, Invokers{
+			[]() {
+				syscall(SYS_socket, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
+			},
+			I386_CROSS_ABI(([]() {
+				syscall32(SyscallNr32::SOCKET, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
+			}))
 		}, ENTRY_VERIFY_CB(SocketSystemCall, {
 			VERIFY(check_socket_entry(sc));
 		}), EXIT_VERIFY_CB(SocketSystemCall, {
 			VERIFY(!sc.hasErrorCode());
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{}, []() {
-				syscall32(SyscallNr32::SOCKET, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
-			})
-		}
+		}),
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			socketcall(SYS_SOCKET, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
-#endif
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				socketcall(SYS_SOCKET, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
+			}))
+			I386_CROSS_ABI(([]() {
+				socketcall32(SYS_SOCKET, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
+			}))
 		}, ENTRY_VERIFY_CB(SocketCall_Socket, {
 			VERIFY(check_socket_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_Socket, {
 			VERIFY(!sc.hasErrorCode());
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{1}, []() {
-				socketcall32(SYS_SOCKET, AF_INET6, SOCK_STREAM|SOCK_NONBLOCK, IPPROTO_TCP);
-			})
-		},
+		}),
 		"socket()",
-		{clues::ABI::I386}
 	},
-	TestSpec{SystemCallNr::SOCKETPAIR, []() {
-			int sv[2];
-			syscall(SYS_socketpair, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
+	TestSpec{SystemCallNr::SOCKETPAIR, Invokers{
+			[]() {
+				int sv[2];
+				syscall(SYS_socketpair, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
+			},
+			I386_CROSS_ABI(([]() {
+				auto sv = alloc32<int*>(sizeof(int) * 2);
+				syscall32(SyscallNr32::SOCKETPAIR, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
+			}))
 		}, ENTRY_VERIFY_CB(SocketPairSystemCall, {
 			VERIFY(check_socketpair_entry(sc));
 		}), EXIT_VERIFY_CB(SocketPairSystemCall, {
@@ -784,18 +789,17 @@ const auto TESTS = std::array{
 			auto pair = sc.pair.pair();
 			VERIFY(pair[0] == FIRST_FD);
 			VERIFY(pair[1] == SECOND_FD);
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{1}, []() {
-				auto sv = alloc32<int*>(sizeof(int) * 2);
-				syscall32(SyscallNr32::SOCKETPAIR, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
-			})
-		}
+		})
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int sv[2];
-			socketcall(SYS_SOCKETPAIR, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
-#endif
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int sv[2];
+				socketcall(SYS_SOCKETPAIR, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
+			}))
+			I386_CROSS_ABI(([]() {
+				auto sv = alloc32<int*>(sizeof(int) * 2);
+				socketcall32(SYS_SOCKETPAIR, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
+			}))
 		}, ENTRY_VERIFY_CB(SocketCall_SocketPair, {
 			VERIFY(check_socketpair_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_SocketPair, {
@@ -803,75 +807,65 @@ const auto TESTS = std::array{
 			auto pair = sc.pair.pair();
 			VERIFY(pair[0] == FIRST_FD);
 			VERIFY(pair[1] == SECOND_FD);
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
-				auto sv = alloc32<int*>(sizeof(int) * 2);
-				socketcall32(SYS_SOCKETPAIR, AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, 0, sv);
-			})
-		},
+		}),
 		"socketpair()",
-		{clues::ABI::I386}
 	},
-	TestSpec{SystemCallNr::BIND, []() {
-			int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
-			sockaddr_un unix;
-			const auto addrlen = setup_unixaddr(unix);
-			if (syscall(SYS_bind, sock,
-				(struct sockaddr*)&unix, addrlen) < 0) {
+	TestSpec{SystemCallNr::BIND, Invokers{
+			[]() {
+				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
+				sockaddr_un unix;
+				const auto addrlen = setup_unixaddr(unix);
+				if (syscall(SYS_bind, sock,
+					(struct sockaddr*)&unix, addrlen) < 0) {
 
-			}
-		}, ENTRY_VERIFY_CB(BindSystemCall, {
-			VERIFY(check_bind_entry(sc));
-		}), EXIT_VERIFY_CB(BindSystemCall, {
-			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
+				}
+			},
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto unix = alloc_struct32<sockaddr_un>();
 				const auto addrlen = setup_unixaddr(*unix);
 				syscall32(SyscallNr32::BIND,
 						sock, unix, addrlen);
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
-			struct sockaddr_un unix;
-			const auto addrlen = setup_unixaddr(unix);
-			socketcall(SYS_BIND, sock, &unix, addrlen);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_Bind, {
+			}))
+		}, ENTRY_VERIFY_CB(BindSystemCall, {
 			VERIFY(check_bind_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_Bind, {
+		}), EXIT_VERIFY_CB(BindSystemCall, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
+				struct sockaddr_un unix;
+				const auto addrlen = setup_unixaddr(unix);
+				socketcall(SYS_BIND, sock, &unix, addrlen);
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto unix = alloc_struct32<struct sockaddr_un>();
 				const auto addrlen = setup_unixaddr(*unix);
 				socketcall32(SYS_BIND, sock, unix, addrlen);
-			})
-		},
-		"bind()",
-		{clues::ABI::I386}
-	},
-	TestSpec{SystemCallNr::CONNECT, []() {
-			int sock = socket(AF_INET, SOCK_DGRAM, 0);
-			sockaddr_in ip4;
-			ip4.sin_family = AF_INET;
-			ip4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-			ip4.sin_port = htons(1234);
-			if (syscall(SYS_connect, sock,
-				(struct sockaddr*)&ip4, sizeof(ip4)) < 0) {
-
-			}
-		}, ENTRY_VERIFY_CB(ConnectSystemCall, {
-			VERIFY(check_connect_entry(sc));
-		}), EXIT_VERIFY_CB(ConnectSystemCall, {
+			}), IgnoreCalls{3})
+		}, ENTRY_VERIFY_CB(SocketCall_Bind, {
+			VERIFY(check_bind_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_Bind, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
+		}),
+		"bind()"
+	},
+	TestSpec{SystemCallNr::CONNECT, Invokers{
+			[]() {
+				int sock = socket(AF_INET, SOCK_DGRAM, 0);
+				sockaddr_in ip4;
+				ip4.sin_family = AF_INET;
+				ip4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+				ip4.sin_port = htons(1234);
+				if (syscall(SYS_connect, sock,
+					(struct sockaddr*)&ip4, sizeof(ip4)) < 0) {
+
+				}
+			},
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_INET, SOCK_DGRAM, 0);
 				auto ip4 = alloc_struct32<sockaddr_in>();
 				ip4->sin_family = AF_INET;
@@ -879,73 +873,70 @@ const auto TESTS = std::array{
 				ip4->sin_port = htons(1234);
 				syscall32(SyscallNr32::CONNECT, sock, ip4,
 						sizeof(*ip4));
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int sock = socket(AF_INET, SOCK_DGRAM, 0);
-			sockaddr_in ip4;
-			ip4.sin_family = AF_INET;
-			ip4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-			ip4.sin_port = htons(1234);
-			socketcall(SYS_CONNECT, sock, &ip4, sizeof(ip4));
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_Connect, {
+			}))
+		}, ENTRY_VERIFY_CB(ConnectSystemCall, {
 			VERIFY(check_connect_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_Connect, {
+		}), EXIT_VERIFY_CB(ConnectSystemCall, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int sock = socket(AF_INET, SOCK_DGRAM, 0);
+				sockaddr_in ip4;
+				ip4.sin_family = AF_INET;
+				ip4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+				ip4.sin_port = htons(1234);
+				socketcall(SYS_CONNECT, sock, &ip4, sizeof(ip4));
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_INET, SOCK_DGRAM, 0);
 				auto ip4 = alloc_struct32<sockaddr_in>();
 				ip4->sin_family = AF_INET;
 				ip4->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 				ip4->sin_port = htons(1234);
 				socketcall32(SYS_CONNECT, sock, ip4, sizeof(*ip4));
-			})
-		},
-		"connect()",
-		{clues::ABI::I386}
-	},
-	TestSpec{SystemCallNr::LISTEN, []() {
-			int sock = socket(AF_UNIX, SOCK_STREAM, 0);
-			sockaddr_un unix;
-			const auto addrlen = setup_unixaddr(unix);
-			if (bind(sock, (sockaddr*)&unix, addrlen) == 0) {
-				syscall(SYS_listen, sock, 15);
-			}
-		}, ENTRY_VERIFY_CB(ListenSystemCall, {
-			VERIFY(sc.sockfd.fd() == FIRST_FD);
-			VERIFY(sc.backlog.value() == 15);
-		}), EXIT_VERIFY_CB(ListenSystemCall, {
+			}), IgnoreCalls{3})
+		}, ENTRY_VERIFY_CB(SocketCall_Connect, {
+			VERIFY(check_connect_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_Connect, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
+		}),
+		"connect()",
+	},
+	TestSpec{SystemCallNr::LISTEN, Invokers{
+			[]() {
+				int sock = socket(AF_UNIX, SOCK_STREAM, 0);
+				sockaddr_un unix;
+				const auto addrlen = setup_unixaddr(unix);
+				if (bind(sock, (sockaddr*)&unix, addrlen) == 0) {
+					syscall(SYS_listen, sock, 15);
+				}
+			},
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_UNIX, SOCK_STREAM, 0);
 				sockaddr_un unix;
 				const auto addrlen = setup_unixaddr(unix);
 				if (bind(sock, (sockaddr*)&unix, addrlen) == 0) {
 					syscall32(SyscallNr32::LISTEN, sock, 15);
 				}
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int sock = socket(AF_UNIX, SOCK_STREAM, 0);
-			sockaddr_un unix;
-			const auto addrlen = setup_unixaddr(unix);
-			bind(sock, (sockaddr*)&unix, addrlen);
-			socketcall(SYS_LISTEN, sock, 15);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_Listen, {
+			}))
+		}, ENTRY_VERIFY_CB(ListenSystemCall, {
 			VERIFY(sc.sockfd.fd() == FIRST_FD);
 			VERIFY(sc.backlog.value() == 15);
-		}), EXIT_VERIFY_CB(SocketCall_Listen, {
+		}), EXIT_VERIFY_CB(ListenSystemCall, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int sock = socket(AF_UNIX, SOCK_STREAM, 0);
+				sockaddr_un unix;
+				const auto addrlen = setup_unixaddr(unix);
+				bind(sock, (sockaddr*)&unix, addrlen);
+				socketcall(SYS_LISTEN, sock, 15);
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_UNIX, SOCK_STREAM, 0);
 				sockaddr_un unix;
 				const auto addrlen = setup_unixaddr(unix);
@@ -953,91 +944,99 @@ const auto TESTS = std::array{
 
 				}
 				socketcall32(SYS_LISTEN, sock, 15);
-			})
-		},
+			}), IgnoreCalls{3})
+		}, ENTRY_VERIFY_CB(SocketCall_Listen, {
+			VERIFY(sc.sockfd.fd() == FIRST_FD);
+			VERIFY(sc.backlog.value() == 15);
+		}), EXIT_VERIFY_CB(SocketCall_Listen, {
+			VERIFY(sc.hasResultValue());
+		}),
 		"listen()",
-		{clues::ABI::I386}
 	},
-	TestSpec{SystemCallNr::ACCEPT, []() {
-#ifndef COSMOS_I386
-			accept_conn([](int sock) {
-				struct sockaddr_in addr;
-				socklen_t len = sizeof(addr);
-				syscall(SYS_accept, sock,
-						(sockaddr*)&addr, &len);
-			});
-#endif
+	TestSpec{SystemCallNr::ACCEPT, Invokers{
+			/* ACCEPT does not exist on I386, only ACCEPT4 */
+			ABI64_ONLY(([]() {
+				accept_conn([](int sock) {
+					struct sockaddr_in addr;
+					socklen_t len = sizeof(addr);
+					syscall(SYS_accept, sock,
+							(sockaddr*)&addr, &len);
+				});
+			}))
 		}, ENTRY_VERIFY_CB(AcceptSystemCall, {
 			VERIFY(check_accept_entry(sc));
 			VERIFY(sc.flags.flags().none());
 		}), EXIT_VERIFY_CB(AcceptSystemCall, {
 			VERIFY(check_accept_exit(sc));
-		}), IgnoreCalls{6}, {
-			/* ACCEPT does not exist on I386, only ACCEPT4 */
-		},
-		{},
-		{clues::ABI::X86_64, clues::ABI::AARCH64}
+		})
 	},
-	TestSpec{SystemCallNr::ACCEPT4, []() {
-			accept_conn([](int sock) {
-				struct sockaddr_in addr;
-				socklen_t len = sizeof(addr);
-				syscall(SYS_accept4, sock,
-						(sockaddr*)&addr, &len,
-						SOCK_CLOEXEC);
-			});
-		}, ENTRY_VERIFY_CB(AcceptSystemCall, {
-			VERIFY(check_accept_entry(sc));
-			const auto flags = sc.flags.flags();
-			VERIFY(flags.count() == 1);
-			VERIFY(flags[clues::item::AcceptFlags::Flag::CLOEXEC]);
-		}), EXIT_VERIFY_CB(AcceptSystemCall, {
-			VERIFY(check_accept_exit(sc));
-		}), IgnoreCalls{6}, {
-			I386_CROSS_ABI(IgnoreCalls{8}, []() {
+	TestSpec{SystemCallNr::ACCEPT4, Invokers{
+			[]() {
+				accept_conn([](int sock) {
+					struct sockaddr_in addr;
+					socklen_t len = sizeof(addr);
+					syscall(SYS_accept4, sock,
+							(sockaddr*)&addr, &len,
+							SOCK_CLOEXEC);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					auto addr = alloc_struct32<sockaddr_in>();
 					auto len = alloc_struct32<socklen_t>();
 					*len = sizeof(*addr);
 					syscall32(SyscallNr32::ACCEPT4, sock, addr, len, SOCK_CLOEXEC);
 				});
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			accept_conn([](int sock) {
-				struct sockaddr_in addr;
-				socklen_t len = sizeof(addr);
-				socketcall(SYS_ACCEPT, sock, &addr, &len);
-			});
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_Accept, {
+			}))
+		}, ENTRY_VERIFY_CB(AcceptSystemCall, {
 			VERIFY(check_accept_entry(sc));
-			VERIFY(sc.flags.flags().none());
-		}), EXIT_VERIFY_CB(SocketCall_Accept, {
+			const auto flags = sc.flags.flags();
+			VERIFY(flags.count() == 1);
+			VERIFY(flags[clues::item::AcceptFlags::Flag::CLOEXEC]);
+		}), EXIT_VERIFY_CB(AcceptSystemCall, {
 			VERIFY(check_accept_exit(sc));
-		}), IgnoreCalls{6}, {
-			I386_CROSS_ABI(IgnoreCalls{9}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				accept_conn([](int sock) {
+					struct sockaddr_in addr;
+					socklen_t len = sizeof(addr);
+					socketcall(SYS_ACCEPT, sock, &addr, &len);
+				});
+			}), IgnoreCalls{6})
+			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					auto addr = alloc_struct32<sockaddr_in>();
 					auto len = alloc_struct32<socklen_t>();
 					*len = sizeof(*addr);
 					socketcall32(SYS_ACCEPT, sock, addr, len);
 				});
-			})
-		},
+			}), IgnoreCalls{9})
+		}, ENTRY_VERIFY_CB(SocketCall_Accept, {
+			VERIFY(check_accept_entry(sc));
+			VERIFY(sc.flags.flags().none());
+		}), EXIT_VERIFY_CB(SocketCall_Accept, {
+			VERIFY(check_accept_exit(sc));
+		}),
 		"accept()",
-		{clues::ABI::I386}
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			accept_conn([](int sock) {
-				struct sockaddr_in addr;
-				socklen_t len = sizeof(addr);
-				socketcall(SYS_ACCEPT4, sock, &addr, &len, SOCK_CLOEXEC);
-			});
-#endif
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				accept_conn([](int sock) {
+					struct sockaddr_in addr;
+					socklen_t len = sizeof(addr);
+					socketcall(SYS_ACCEPT4, sock, &addr, &len, SOCK_CLOEXEC);
+				});
+			}), IgnoreCalls{6})
+			I386_CROSS_ABI(([]() {
+				accept_conn([](int sock) {
+					auto addr = alloc_struct32<sockaddr_in>();
+					auto len = alloc_struct32<socklen_t>();
+					*len = sizeof(*addr);
+					socketcall32(SYS_ACCEPT4, sock, addr, len, SOCK_CLOEXEC);
+				});
+			}), IgnoreCalls{9})
 		}, ENTRY_VERIFY_CB(SocketCall_Accept, {
 			VERIFY(check_accept_entry(sc));
 			const auto flags = sc.flags.flags();
@@ -1045,60 +1044,44 @@ const auto TESTS = std::array{
 			VERIFY(flags[clues::item::AcceptFlags::Flag::CLOEXEC]);
 		}), EXIT_VERIFY_CB(SocketCall_Accept, {
 			VERIFY(check_accept_exit(sc));
-		}), IgnoreCalls{6}, {
-			I386_CROSS_ABI(IgnoreCalls{9}, []() {
-				accept_conn([](int sock) {
-					auto addr = alloc_struct32<sockaddr_in>();
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(*addr);
-					socketcall32(SYS_ACCEPT4, sock, addr, len, SOCK_CLOEXEC);
-				});
-			})
-		},
+		}),
 		"accept4()",
-		{clues::ABI::I386}
 	},
-	TestSpec{SystemCallNr::SHUTDOWN, []() {
-			accept_conn([](int sock) {
-				sockaddr_in ip;
-				socklen_t len = sizeof(ip);
-				int sock2 = accept(sock, (sockaddr*)&ip, &len);
-				syscall(SYS_shutdown, sock2, SHUT_WR);
-			});
-		}, ENTRY_VERIFY_CB(ShutdownSystemCall, {
-			VERIFY(sc.sockfd.fd() == THIRD_FD);
-			VERIFY(sc.how.direction() ==
-					clues::item::ShutdownType::Direction::WRITE);
-		}), EXIT_VERIFY_CB(ShutdownSystemCall, {
-			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{7}, {
-			I386_CROSS_ABI(IgnoreCalls{7}, []() {
+	TestSpec{SystemCallNr::SHUTDOWN, Invokers{
+			[]() {
+				accept_conn([](int sock) {
+					sockaddr_in ip;
+					socklen_t len = sizeof(ip);
+					int sock2 = accept(sock, (sockaddr*)&ip, &len);
+					syscall(SYS_shutdown, sock2, SHUT_WR);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					sockaddr_in ip;
 					socklen_t len = sizeof(ip);
 					int sock2 = accept(sock, (sockaddr*)&ip, &len);
 					syscall32(SyscallNr32::SHUTDOWN, sock2, SHUT_WR);
 				});
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			accept_conn([](int sock) {
-				struct sockaddr_in addr;
-				socklen_t len = sizeof(addr);
-				int conn = accept(sock, (sockaddr*)&addr, &len);
-				socketcall(SYS_SHUTDOWN, conn, SHUT_WR);
-			});
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_Shutdown, {
+			}))
+		}, ENTRY_VERIFY_CB(ShutdownSystemCall, {
 			VERIFY(sc.sockfd.fd() == THIRD_FD);
 			VERIFY(sc.how.direction() ==
 					clues::item::ShutdownType::Direction::WRITE);
-		}), EXIT_VERIFY_CB(SocketCall_Shutdown, {
+		}), EXIT_VERIFY_CB(ShutdownSystemCall, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{7}, {
-			I386_CROSS_ABI(IgnoreCalls{8}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				accept_conn([](int sock) {
+					struct sockaddr_in addr;
+					socklen_t len = sizeof(addr);
+					int conn = accept(sock, (sockaddr*)&addr, &len);
+					socketcall(SYS_SHUTDOWN, conn, SHUT_WR);
+				});
+			}), IgnoreCalls{7})
+			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					struct sockaddr_in addr;
 					socklen_t len = sizeof(addr);
@@ -1106,29 +1089,27 @@ const auto TESTS = std::array{
 			
 					socketcall32(SYS_SHUTDOWN, conn, SHUT_WR);
 				});
-			})
-		},
+			}), IgnoreCalls{8})
+		}, ENTRY_VERIFY_CB(SocketCall_Shutdown, {
+			VERIFY(sc.sockfd.fd() == THIRD_FD);
+			VERIFY(sc.how.direction() ==
+					clues::item::ShutdownType::Direction::WRITE);
+		}), EXIT_VERIFY_CB(SocketCall_Shutdown, {
+			VERIFY(sc.hasResultValue());
+		}),
 		"shutdown()",
-		{clues::ABI::I386}
 	},
-	TestSpec{SystemCallNr::GETSOCKNAME, []() {
-			int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
-			sockaddr_un unix;
-			const auto addrlen = setup_unixaddr(unix);
-			if (bind(sock, (struct sockaddr*)&unix, addrlen) == 0) {
-				socklen_t len = sizeof(unix);
-				syscall(SYS_getsockname, sock, &unix, &len);
-			}
-		}, ENTRY_VERIFY_CB(GetSockNameSystemCall, {
-			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_un)));
-		}), EXIT_VERIFY_CB(GetSockNameSystemCall, {
-			VERIFY(check_getaddr_exit(sc));
-			auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
-			// skip the null-byte
-			VERIFY(addr.getPath() == UNIX_PATH.substr(1));
-			VERIFY(*sc.addrlen.filled() > 2);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{4}, []() {
+	TestSpec{SystemCallNr::GETSOCKNAME, Invokers{
+			[]() {
+				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
+				sockaddr_un unix;
+				const auto addrlen = setup_unixaddr(unix);
+				if (bind(sock, (struct sockaddr*)&unix, addrlen) == 0) {
+					socklen_t len = sizeof(unix);
+					syscall(SYS_getsockname, sock, &unix, &len);
+				}
+			},
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto unix = alloc_struct32<sockaddr_un>();
 				const auto bind_len = setup_unixaddr(*unix);
@@ -1137,31 +1118,31 @@ const auto TESTS = std::array{
 					*len = sizeof(struct sockaddr_un);
 					syscall32(SyscallNr32::GETSOCKNAME, sock, unix, len);
 				}
-			})
-		}
-	},
-	TestSpec{SystemCallNr::GETPEERNAME, []() {
-			int sock = socket(AF_INET, SOCK_DGRAM, 0);
-			sockaddr_in ip;
-			ip.sin_family = AF_INET;
-			ip.sin_port = htons(1234);
-			ip.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-
-			if (connect(sock, (struct sockaddr*)&ip, sizeof(ip)) == 0) {
-				socklen_t len = sizeof(ip);
-				syscall(SYS_getpeername, sock, &ip, &len);
-			}
-		}, ENTRY_VERIFY_CB(GetPeerNameSystemCall, {
-			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_in)));
-		}), EXIT_VERIFY_CB(GetPeerNameSystemCall, {
+			}))
+		}, ENTRY_VERIFY_CB(GetSockNameSystemCall, {
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_un)));
+		}), EXIT_VERIFY_CB(GetSockNameSystemCall, {
 			VERIFY(check_getaddr_exit(sc));
-			auto addr = std::get<cosmos::IP4Address>(
-					*sc.addr.addr());
-			VERIFY(addr.ipAsString() == "127.0.0.1");
-			VERIFY(addr.port().toHost() == 1234);
-			VERIFY(*sc.addrlen.filled() == sizeof(sockaddr_in));
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{4}, []() {
+			auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
+			// skip the null-byte
+			VERIFY(addr.getPath() == UNIX_PATH.substr(1));
+			VERIFY(*sc.addrlen.filled() > 2);
+		}),
+	},
+	TestSpec{SystemCallNr::GETPEERNAME, Invokers{
+			[]() {
+				int sock = socket(AF_INET, SOCK_DGRAM, 0);
+				sockaddr_in ip;
+				ip.sin_family = AF_INET;
+				ip.sin_port = htons(1234);
+				ip.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+				if (connect(sock, (struct sockaddr*)&ip, sizeof(ip)) == 0) {
+					socklen_t len = sizeof(ip);
+					syscall(SYS_getpeername, sock, &ip, &len);
+				}
+			},
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_INET, SOCK_DGRAM, 0);
 				auto ip = alloc_struct32<sockaddr_in>();
 				ip->sin_family = AF_INET;
@@ -1173,29 +1154,29 @@ const auto TESTS = std::array{
 					*len = sizeof(*ip);
 					syscall32(SyscallNr32::GETPEERNAME, sock, ip, len);
 				}
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
-			sockaddr_un unix;
-			const auto addrlen = setup_unixaddr(unix);
-			if (bind(sock, (struct sockaddr*)&unix, addrlen) == 0) {
-				socklen_t len = sizeof(unix);
-				socketcall(SYS_GETSOCKNAME, sock, &unix, &len);
-			}
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_GetSockName, {
-			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_un)));
-		}), EXIT_VERIFY_CB(SocketCall_GetSockName, {
+			}))
+		}, ENTRY_VERIFY_CB(GetPeerNameSystemCall, {
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_in)));
+		}), EXIT_VERIFY_CB(GetPeerNameSystemCall, {
 			VERIFY(check_getaddr_exit(sc));
-			auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
-			// skip the null-byte
-			VERIFY(addr.getPath() == UNIX_PATH.substr(1));
-			VERIFY(*sc.addrlen.filled() > 2);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
+			auto addr = std::get<cosmos::IP4Address>(
+					*sc.addr.addr());
+			VERIFY(addr.ipAsString() == "127.0.0.1");
+			VERIFY(addr.port().toHost() == 1234);
+			VERIFY(*sc.addrlen.filled() == sizeof(sockaddr_in));
+		})
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
+				sockaddr_un unix;
+				const auto addrlen = setup_unixaddr(unix);
+				if (bind(sock, (struct sockaddr*)&unix, addrlen) == 0) {
+					socklen_t len = sizeof(unix);
+					socketcall(SYS_GETSOCKNAME, sock, &unix, &len);
+				}
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto unix = alloc_struct32<sockaddr_un>();
 				const auto bind_len = setup_unixaddr(*unix);
@@ -1204,35 +1185,32 @@ const auto TESTS = std::array{
 					*len = sizeof(struct sockaddr_un);
 					socketcall32(SYS_GETSOCKNAME, sock, unix, len);
 				}
-			})
-		},
-		"getsockname()",
-		{clues::ABI::I386}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int sock = socket(AF_INET, SOCK_DGRAM, 0);
-			sockaddr_in ip;
-			ip.sin_family = AF_INET;
-			ip.sin_port = htons(1234);
-			ip.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-
-			if (connect(sock, (struct sockaddr*)&ip, sizeof(ip)) == 0) {
-				socklen_t len = sizeof(ip);
-				socketcall(SYS_GETPEERNAME, sock, &ip, &len);
-			}
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_GetPeerName, {
-			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_in)));
-		}), EXIT_VERIFY_CB(SocketCall_GetPeerName, {
+			}), IgnoreCalls{5})
+		}, ENTRY_VERIFY_CB(SocketCall_GetSockName, {
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_un)));
+		}), EXIT_VERIFY_CB(SocketCall_GetSockName, {
 			VERIFY(check_getaddr_exit(sc));
-			auto addr = std::get<cosmos::IP4Address>(
-					*sc.addr.addr());
-			VERIFY(addr.ipAsString() == "127.0.0.1");
-			VERIFY(addr.port().toHost() == 1234);
-			VERIFY(*sc.addrlen.filled() == sizeof(sockaddr_in));
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
+			auto addr = std::get<cosmos::UnixAddress>(*sc.addr.addr());
+			// skip the null-byte
+			VERIFY(addr.getPath() == UNIX_PATH.substr(1));
+			VERIFY(*sc.addrlen.filled() > 2);
+		}),
+		"getsockname()"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int sock = socket(AF_INET, SOCK_DGRAM, 0);
+				sockaddr_in ip;
+				ip.sin_family = AF_INET;
+				ip.sin_port = htons(1234);
+				ip.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+				if (connect(sock, (struct sockaddr*)&ip, sizeof(ip)) == 0) {
+					socklen_t len = sizeof(ip);
+					socketcall(SYS_GETPEERNAME, sock, &ip, &len);
+				}
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
 				int sock = socket(AF_INET, SOCK_DGRAM, 0);
 				auto ip = alloc_struct32<sockaddr_in>();
 				ip->sin_family = AF_INET;
@@ -1244,28 +1222,33 @@ const auto TESTS = std::array{
 					*len = sizeof(*ip);
 					socketcall32(SYS_GETPEERNAME, sock, ip, len);
 				}
-			})
-		},
-		"getpeername()",
-		{clues::ABI::I386}
+			}), IgnoreCalls{5})
+		}, ENTRY_VERIFY_CB(SocketCall_GetPeerName, {
+			VERIFY(check_getaddr_entry(sc, sizeof(sockaddr_in)));
+		}), EXIT_VERIFY_CB(SocketCall_GetPeerName, {
+			VERIFY(check_getaddr_exit(sc));
+			auto addr = std::get<cosmos::IP4Address>(
+					*sc.addr.addr());
+			VERIFY(addr.ipAsString() == "127.0.0.1");
+			VERIFY(addr.port().toHost() == 1234);
+			VERIFY(*sc.addrlen.filled() == sizeof(sockaddr_in));
+		}),
+		"getpeername()"
 	},
-	TestSpec{SystemCallNr::RECVFROM, []() {
-			do_receive_unix([](int sock) {
-				sockaddr_un unix;
-				unix.sun_family = AF_UNIX;
-				char in_data[128];
+	TestSpec{SystemCallNr::RECVFROM, Invokers{
+			[]() {
+				do_receive_unix([](int sock) {
+					sockaddr_un unix;
+					unix.sun_family = AF_UNIX;
+					char in_data[128];
 
-				socklen_t addrlen = sizeof(unix);
+					socklen_t addrlen = sizeof(unix);
 
-				syscall(SYS_recvfrom, sock, in_data, sizeof(in_data),
-						MSG_NOSIGNAL, (sockaddr*)&unix, &addrlen);
-			});
-		}, ENTRY_VERIFY_CB(RecvFromSystemCall, {
-			VERIFY(check_recv_entry(sc));
-		}), EXIT_VERIFY_CB(RecvFromSystemCall, {
-			VERIFY(check_recvfrom_exit(sc));
-		}), IgnoreCalls{4}, {
-			I386_CROSS_ABI(IgnoreCalls{7}, []() {
+					syscall(SYS_recvfrom, sock, in_data, sizeof(in_data),
+							MSG_NOSIGNAL, (sockaddr*)&unix, &addrlen);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				do_receive_unix([](int sock) {
 					auto unix = alloc_struct32<sockaddr_un>();
 					unix->sun_family = AF_UNIX;
@@ -1276,25 +1259,26 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::RECVFROM, sock, in_data,
 							128, MSG_NOSIGNAL, unix, addrlen);
 				});
-			})
-		}
+			}))
+		}, ENTRY_VERIFY_CB(RecvFromSystemCall, {
+			VERIFY(check_recv_entry(sc));
+		}), EXIT_VERIFY_CB(RecvFromSystemCall, {
+			VERIFY(check_recvfrom_exit(sc));
+		})
 	},
-	TestSpec{SystemCallNr::SENDTO, []() {
-			do_send_unix([](int send_sock, int) {
-				sockaddr_un unix;
-				unix.sun_family = AF_UNIX;
-				memcpy(unix.sun_path, UNIX_RECEIVER.data(), UNIX_RECEIVER.size());
-				socklen_t addrlen = 2 + UNIX_RECEIVER.size();
+	TestSpec{SystemCallNr::SENDTO, Invokers{
+			[]() {
+				do_send_unix([](int send_sock, int) {
+					sockaddr_un unix;
+					unix.sun_family = AF_UNIX;
+					memcpy(unix.sun_path, UNIX_RECEIVER.data(), UNIX_RECEIVER.size());
+					socklen_t addrlen = 2 + UNIX_RECEIVER.size();
 
-				syscall(SYS_sendto, send_sock, SEND_DATA.data(), SEND_DATA.size(),
-						MSG_NOSIGNAL, (sockaddr*)&unix, addrlen);
-			});
-		}, ENTRY_VERIFY_CB(SendToSystemCall, {
-			VERIFY(check_sendto_entry(sc));
-		}), EXIT_VERIFY_CB(SendToSystemCall, {
-			VERIFY(check_send_exit(sc));
-		}), IgnoreCalls{3}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
+					syscall(SYS_sendto, send_sock, SEND_DATA.data(), SEND_DATA.size(),
+							MSG_NOSIGNAL, (sockaddr*)&unix, addrlen);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				do_send_unix([](int sock, int) {
 					auto unix = alloc_struct32<sockaddr_un>();
 					unix->sun_family = AF_UNIX;
@@ -1308,50 +1292,47 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::SENDTO, sock, send_data,
 							SEND_DATA_SIZE, MSG_NOSIGNAL, unix, addrlen);
 				});
-			})
-		}
+			}))
+		}, ENTRY_VERIFY_CB(SendToSystemCall, {
+			VERIFY(check_sendto_entry(sc));
+		}), EXIT_VERIFY_CB(SendToSystemCall, {
+			VERIFY(check_send_exit(sc));
+		})
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		do_receive_unix([](int sock) {
-			char in_data[128];
-			socketcall(SYS_RECV, sock, in_data, sizeof(in_data), MSG_NOSIGNAL);
-		});
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_Recv, {
-			VERIFY(check_recv_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_Recv, {
-			VERIFY(check_recv_exit(sc));
-		}), IgnoreCalls{4}, {
-			I386_CROSS_ABI(IgnoreCalls{6}, []() {
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				do_receive_unix([](int sock) {
+					char in_data[128];
+					socketcall(SYS_RECV, sock, in_data, sizeof(in_data), MSG_NOSIGNAL);
+				});
+			}), IgnoreCalls{4})
+			I386_CROSS_ABI(([]() {
 				do_receive_unix([](int sock) {
 					auto in_data = alloc32<char*>(128);
 
 					socketcall32(SYS_RECV, sock, in_data, 128, MSG_NOSIGNAL);
 				});
-			})
-		},
-		"recv()",
-		{clues::ABI::I386}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		do_receive_unix([](int sock) {
-			char in_data[128];
-			sockaddr_un unix;
-			unix.sun_family = AF_UNIX;
-			socklen_t addrlen = sizeof(unix);
-
-			socketcall(SYS_RECVFROM, sock, in_data, sizeof(in_data), MSG_NOSIGNAL,
-					&unix, &addrlen);
-		});
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_RecvFrom, {
+			}), IgnoreCalls{6})
+		}, ENTRY_VERIFY_CB(SocketCall_Recv, {
 			VERIFY(check_recv_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_RecvFrom, {
-			VERIFY(check_recvfrom_exit(sc));
-		}), IgnoreCalls{4}, {
-			I386_CROSS_ABI(IgnoreCalls{8}, []() {
+		}), EXIT_VERIFY_CB(SocketCall_Recv, {
+			VERIFY(check_recv_exit(sc));
+		}),
+		"recv()"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				do_receive_unix([](int sock) {
+					char in_data[128];
+					sockaddr_un unix;
+					unix.sun_family = AF_UNIX;
+					socklen_t addrlen = sizeof(unix);
+
+					socketcall(SYS_RECVFROM, sock, in_data, sizeof(in_data),
+							MSG_NOSIGNAL, &unix, &addrlen);
+				});
+			}), IgnoreCalls{4})
+			I386_CROSS_ABI(([]() {
 				do_receive_unix([](int sock) {
 					auto in_data = alloc32<char*>(128);
 					auto unix = alloc_struct32<sockaddr_un>();;
@@ -1362,51 +1343,47 @@ const auto TESTS = std::array{
 					socketcall32(SYS_RECVFROM, sock, in_data, 128,
 							MSG_NOSIGNAL, unix, addrlen);
 				});
-			})
-		},
-		"recvfrom()",
-		{clues::ABI::I386}
+			}), IgnoreCalls{8})
+		}, ENTRY_VERIFY_CB(SocketCall_RecvFrom, {
+			VERIFY(check_recv_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_RecvFrom, {
+			VERIFY(check_recvfrom_exit(sc));
+		}),
+		"recvfrom()"
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		do_send_unix([](int send_sock, int) {
-			socketcall(SYS_SEND, send_sock, SEND_DATA.data(), SEND_DATA.size(), MSG_NOSIGNAL);
-		});
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_Send, {
-			VERIFY(check_send_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_Send, {
-			VERIFY(check_send_exit(sc));
-		}), IgnoreCalls{3}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				do_send_unix([](int send_sock, int) {
+					socketcall(SYS_SEND, send_sock, SEND_DATA.data(), SEND_DATA.size(), MSG_NOSIGNAL);
+				});
+			}), IgnoreCalls{3})
+			I386_CROSS_ABI(([]() {
 				do_send_unix([](int send_sock, int) {
 					auto send_data = alloc32<char*>(SEND_DATA.size());
 					memcpy(send_data, SEND_DATA.data(), SEND_DATA.size());
 					socketcall32(SYS_SEND, send_sock, send_data,
 							SEND_DATA.size(), MSG_NOSIGNAL);
 				});
-			})
-		},
-		"send()",
-		{clues::ABI::I386}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		do_send_unix([](int send_sock, int) {
-			sockaddr_un unix;
-			unix.sun_family = AF_UNIX;
-			memcpy(unix.sun_path, UNIX_RECEIVER.data(), UNIX_RECEIVER.size());
-			socklen_t addrlen = 2 + UNIX_RECEIVER.size();
-			socketcall(SYS_SENDTO, send_sock, SEND_DATA.data(), SEND_DATA.size(),
-					MSG_NOSIGNAL, &unix, addrlen);
-		});
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_SendTo, {
-			VERIFY(check_sendto_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_SendTo, {
+			}), IgnoreCalls{5})
+		}, ENTRY_VERIFY_CB(SocketCall_Send, {
+			VERIFY(check_send_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_Send, {
 			VERIFY(check_send_exit(sc));
-		}), IgnoreCalls{3}, {
-			I386_CROSS_ABI(IgnoreCalls{6}, []() {
+		}),
+		"send()"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				do_send_unix([](int send_sock, int) {
+					sockaddr_un unix;
+					unix.sun_family = AF_UNIX;
+					memcpy(unix.sun_path, UNIX_RECEIVER.data(), UNIX_RECEIVER.size());
+					socklen_t addrlen = 2 + UNIX_RECEIVER.size();
+					socketcall(SYS_SENDTO, send_sock, SEND_DATA.data(), SEND_DATA.size(),
+							MSG_NOSIGNAL, &unix, addrlen);
+				});
+				}), IgnoreCalls{3})
+			I386_CROSS_ABI(([]() {
 				do_send_unix([](int send_sock, int) {
 					auto addr = alloc_struct32<sockaddr_un>();
 					addr->sun_family = AF_UNIX;
@@ -1416,203 +1393,202 @@ const auto TESTS = std::array{
 					socketcall32(SYS_SENDTO, send_sock, send_data, SEND_DATA.size(),
 							MSG_NOSIGNAL, addr, UNIX_RECEIVER.size() + 2);
 				});
-			})
-		},
-		"sendto()",
-		{clues::ABI::I386}
+			}), IgnoreCalls{6})
+		}, ENTRY_VERIFY_CB(SocketCall_SendTo, {
+			VERIFY(check_sendto_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_SendTo, {
+			VERIFY(check_send_exit(sc));
+		}),
+		"sendto()"
 	},
-	TestSpec{SystemCallNr::RECVMSG, []() {
-			auto send_recv_cb = [](int send_sock, int recv_sock) {
-				send_fds<false>(send_sock);
-				recv_fds<false>(recv_sock);
-			};
+	TestSpec{SystemCallNr::RECVMSG, Invokers{
+			[]() {
+				auto send_recv_cb = [](int send_sock, int recv_sock) {
+					send_fds<false>(send_sock);
+					recv_fds<false>(recv_sock);
+				};
 
-			do_send_unix(send_recv_cb);
+				do_send_unix(send_recv_cb);
+			},
+			I386_CROSS_ABI(([]() {
+				auto send_recv_cb = [](int send_sock, int recv_sock) {
+					send_fds32<false>(send_sock);
+					recv_fds32<false>(recv_sock);
+				};
+
+				do_send_unix(send_recv_cb);
+			}))
 		}, ENTRY_VERIFY_CB(RecvMsgSystemCall, {
 			VERIFY(check_recvmsg_entry(sc));
 		}), EXIT_VERIFY_CB(RecvMsgSystemCall, {
 			VERIFY(check_recvmsg_exit(sc));
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+		})
+	},
+	TestSpec{SystemCallNr::SENDMSG, Invokers{
+			[]() {
+				auto send_recv_cb = [](int send_sock, int) {
+					send_fds<false>(send_sock);
+				};
+
+				do_send_unix(send_recv_cb);
+			},
+			I386_CROSS_ABI(([]() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
 					send_fds32<false>(send_sock);
 					recv_fds32<false>(recv_sock);
 				};
 
 				do_send_unix(send_recv_cb);
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SENDMSG, []() {
-			auto send_recv_cb = [](int send_sock, int) {
-				send_fds<false>(send_sock);
-			};
-
-			do_send_unix(send_recv_cb);
+			}))
 		}, ENTRY_VERIFY_CB(SendMsgSystemCall, {
 			VERIFY(check_sendmsg_entry(sc));
 		}), EXIT_VERIFY_CB(SendMsgSystemCall, {
 			VERIFY(check_sendmsg_exit(sc));
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+		})
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
-					send_fds32<false>(send_sock);
-					recv_fds32<false>(recv_sock);
+					send_fds<false>(send_sock);
+					recv_fds<true>(recv_sock);
 				};
 
 				do_send_unix(send_recv_cb);
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		auto send_recv_cb = [](int send_sock, int recv_sock) {
-			send_fds<false>(send_sock);
-			recv_fds<true>(recv_sock);
-		};
-
-		do_send_unix(send_recv_cb);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_RecvMsg, {
-			VERIFY(check_recvmsg_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_RecvMsg, {
-			VERIFY(check_recvmsg_exit(sc));
-		// IgnoreCalls::AUTO won't work here, because of multiple
-		// socketcalls happening.
-		}), IgnoreCalls{4}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+			// IgnoreCalls::AUTO won't work here, because of multiple
+			// socketcalls happening.
+			}), IgnoreCalls{4})
+			I386_CROSS_ABI(([]() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
 					send_fds<false>(send_sock);
 					recv_fds32<true>(recv_sock);
 				};
 
 				do_send_unix(send_recv_cb);
-			})
-		},
-		"recvmsg()",
-		{clues::ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(SocketCall_RecvMsg, {
+			VERIFY(check_recvmsg_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_RecvMsg, {
+			VERIFY(check_recvmsg_exit(sc));
+		}),
+		"recvmsg()"
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		auto send_recv_cb = [](int send_sock, int) {
-			send_fds<true>(send_sock);
-		};
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				auto send_recv_cb = [](int send_sock, int) {
+					send_fds<true>(send_sock);
+				};
 
-		do_send_unix(send_recv_cb);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_SendMsg, {
-			VERIFY(check_sendmsg_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_SendMsg, {
-			VERIFY(check_sendmsg_exit(sc));
-		// IgnoreCalls::AUTO won't work here, because of multiple
-		// socketcalls happening.
-		}), IgnoreCalls{3}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+				do_send_unix(send_recv_cb);
+			// IgnoreCalls::AUTO won't work here, because of multiple
+			// socketcalls happening.
+			}), IgnoreCalls{3})
+			I386_CROSS_ABI(([]() {
 				auto send_recv_cb = [](int send_sock, int) {
 					send_fds32<true>(send_sock);
 				};
 
 				do_send_unix(send_recv_cb);
-			})
-		},
-		"sendmsg()",
-		{clues::ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(SocketCall_SendMsg, {
+			VERIFY(check_sendmsg_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_SendMsg, {
+			VERIFY(check_sendmsg_exit(sc));
+		}),
+		"sendmsg()"
 	},
-	TestSpec{SystemCallNr::RECVMMSG, []() {
-			auto send_recv_cb = [](int send_sock, int recv_sock) {
-				send_multi<false>(send_sock);
-				recv_multi<false>(recv_sock);
-			};
+	TestSpec{SystemCallNr::RECVMMSG, Invokers{
+			[]() {
+				auto send_recv_cb = [](int send_sock, int recv_sock) {
+					send_multi<false>(send_sock);
+					recv_multi<false>(recv_sock);
+				};
 
-			do_send_unix(send_recv_cb);
-		}, ENTRY_VERIFY_CB(RecvMMsgSystemCall, {
-			VERIFY(check_recv_multi_entry(sc));
-		}), EXIT_VERIFY_CB(RecvMMsgSystemCall, {
-			VERIFY(check_recv_multi_exit(sc));
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+				do_send_unix(send_recv_cb);
+			},
+			I386_CROSS_ABI(([]() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
 					send_multi32<false>(send_sock);
 					recv_multi32<false>(recv_sock);
 				};
 
 				do_send_unix(send_recv_cb);
-			})
-		}
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		auto send_recv_cb = [](int send_sock, int recv_sock) {
-			send_multi<false>(send_sock);
-			recv_multi<true>(recv_sock);
-		};
-
-		do_send_unix(send_recv_cb);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_RecvMMsg, {
+			}))
+		}, ENTRY_VERIFY_CB(RecvMMsgSystemCall, {
 			VERIFY(check_recv_multi_entry(sc));
-		}), EXIT_VERIFY_CB(SocketCall_RecvMMsg, {
+		}), EXIT_VERIFY_CB(RecvMMsgSystemCall, {
 			VERIFY(check_recv_multi_exit(sc));
-		// IgnoreCalls::AUTO won't work here, because of multiple
-		// socketcalls happening.
-		}), IgnoreCalls{4}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				auto send_recv_cb = [](int send_sock, int recv_sock) {
+					send_multi<false>(send_sock);
+					recv_multi<true>(recv_sock);
+				};
+
+				do_send_unix(send_recv_cb);
+			// IgnoreCalls::AUTO won't work here, because of multiple
+			// socketcalls happening.
+			}), IgnoreCalls{4})
+			I386_CROSS_ABI(([]() {
 				auto send_recv_cb = [](int send_sock, int recv_sock) {
 					send_multi32<false>(send_sock);
 					recv_multi32<true>(recv_sock);
 				};
 
 				do_send_unix(send_recv_cb);
-			})
-		},
-		"recvmmsg()",
-		{clues::ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(SocketCall_RecvMMsg, {
+			VERIFY(check_recv_multi_entry(sc));
+		}), EXIT_VERIFY_CB(SocketCall_RecvMMsg, {
+			VERIFY(check_recv_multi_exit(sc));
+		}),
+		"recvmmsg()"
 	},
-	TestSpec{SystemCallNr::SENDMMSG, []() {
-			auto send_recv_cb = [](int send_sock, int) {
-				send_multi<false>(send_sock);
-			};
+	TestSpec{SystemCallNr::SENDMMSG, Invokers{
+			[]() {
+				auto send_recv_cb = [](int send_sock, int) {
+					send_multi<false>(send_sock);
+				};
 
-			do_send_unix(send_recv_cb);
-		}, ENTRY_VERIFY_CB(SendMMsgSystemCall, {
-			VERIFY(check_send_multi_entry(sc));
-		}), EXIT_VERIFY_CB(SendMMsgSystemCall, {
-			VERIFY(check_send_multi_exit(sc));
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+				do_send_unix(send_recv_cb);
+			},
+			I386_CROSS_ABI(([]() {
 				auto send_recv_cb = [](int send_sock, int) {
 					send_multi32<false>(send_sock);
 				};
 
 				do_send_unix(send_recv_cb);
-			})
-		}
+			}))
+		}, ENTRY_VERIFY_CB(SendMMsgSystemCall, {
+			VERIFY(check_send_multi_entry(sc));
+		}), EXIT_VERIFY_CB(SendMMsgSystemCall, {
+			VERIFY(check_send_multi_exit(sc));
+		}),
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-		auto send_recv_cb = [](int send_sock, int) {
-			send_multi<true>(send_sock);
-		};
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				auto send_recv_cb = [](int send_sock, int) {
+					send_multi<true>(send_sock);
+				};
 
-		do_send_unix(send_recv_cb);
-#endif
+				do_send_unix(send_recv_cb);
+			}), IgnoreCalls{3})
+			I386_CROSS_ABI(([]() {
+				auto send_recv_cb = [](int send_sock, int) {
+					send_multi32<true>(send_sock);
+				};
+
+				do_send_unix(send_recv_cb);
+			}))
 		}, ENTRY_VERIFY_CB(SocketCall_SendMMsg, {
 			VERIFY(check_send_multi_entry(sc));
 		}), EXIT_VERIFY_CB(SocketCall_SendMMsg, {
 			VERIFY(check_send_multi_exit(sc));
 		// IgnoreCalls::AUTO won't work here, because of multiple
 		// socketcalls happening.
-		}), IgnoreCalls{3}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
-				auto send_recv_cb = [](int send_sock, int) {
-					send_multi32<true>(send_sock);
-				};
-
-				do_send_unix(send_recv_cb);
-			})
-		},
-		"sendmmsg()",
-		{clues::ABI::I386}
+		}),
+		"sendmmsg()"
 	},
 
 	/* for getsockopt/setsockopt we're restricting the coverage to one
@@ -1621,45 +1597,41 @@ const auto TESTS = std::array{
 
 	/* bool */
 
-	TestSpec{SystemCallNr::GETSOCKOPT, []() {
-			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-			int val = 1;
-			socklen_t len = sizeof(val);
-			setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
-			getsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
-		}, ENTRY_VERIFY_CB(GetBoolSockOptSystemCall, {
-			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
-		}), EXIT_VERIFY_CB(GetBoolSockOptSystemCall, {
-			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
-			VERIFY(*sc.optval.value() == 1);
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+	TestSpec{SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				int val = 1;
+				socklen_t len = sizeof(val);
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+				getsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
+			},
+			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = 1;
 				auto len = alloc_struct32<socklen_t>();
 				*len = sizeof(*val);
 				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, *len);
-				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
-			})
-		},
-		"bool"
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-			int val = 1;
-			socklen_t len = sizeof(val);
-			setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
-			socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_GetBoolSockOpt, {
+				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET,
+						SO_BROADCAST, val, len);
+			}))
+		}, ENTRY_VERIFY_CB(GetBoolSockOptSystemCall, {
 			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
-		}), EXIT_VERIFY_CB(SocketCall_GetBoolSockOpt, {
+		}), EXIT_VERIFY_CB(GetBoolSockOptSystemCall, {
 			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
 			VERIFY(*sc.optval.value() == 1);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+		}),
+		"bool"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				int val = 1;
+				socklen_t len = sizeof(val);
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = 1;
@@ -1667,73 +1639,69 @@ const auto TESTS = std::array{
 				*len = sizeof(*val);
 				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, *len);
 				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
-			})
-		},
-		"getsockopt(bool)",
-		{clues::ABI::I386}
-	},
-	TestSpec{SystemCallNr::SETSOCKOPT, []() {
-			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-			int val = 1;
-			socklen_t len = sizeof(val);
-			setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
-		}, ENTRY_VERIFY_CB(SetBoolSockOptSystemCall, {
-			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
-		}), EXIT_VERIFY_CB(SetBoolSockOptSystemCall, {
-			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+			}))
+		}, ENTRY_VERIFY_CB(SocketCall_GetBoolSockOpt, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+		}), EXIT_VERIFY_CB(SocketCall_GetBoolSockOpt, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
 			VERIFY(*sc.optval.value() == 1);
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+		}),
+		"getsockopt(bool)"
+	},
+	TestSpec{SystemCallNr::SETSOCKOPT, Invokers{
+			[]() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				int val = 1;
+				socklen_t len = sizeof(val);
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+			},
+			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = 1;
 				int len = sizeof(*val);
 				syscall32(SyscallNr32::SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
-			})
-		},
-		"bool"
-	},
-
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-			int val = 1;
-			socklen_t len = sizeof(val);
-			socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, len);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_SetBoolSockOpt, {
+			}))
+		}, ENTRY_VERIFY_CB(SetBoolSockOptSystemCall, {
 			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
-		}), EXIT_VERIFY_CB(SocketCall_SetBoolSockOpt, {
+		}), EXIT_VERIFY_CB(SetBoolSockOptSystemCall, {
 			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
 			VERIFY(*sc.optval.value() == 1);
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+		}),
+		"bool"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				int val = 1;
+				socklen_t len = sizeof(val);
+				socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, len);
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = 1;
 				int len = sizeof(*val);
 				socketcall32(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
-			})
-		},
-		"setsockopt(bool)",
-		{clues::ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(SocketCall_SetBoolSockOpt, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+		}), EXIT_VERIFY_CB(SocketCall_SetBoolSockOpt, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int)));
+			VERIFY(*sc.optval.value() == 1);
+		}),
+		"setsockopt(bool)"
 	},
-
 	/* int */
-
-	TestSpec{SystemCallNr::GETSOCKOPT, []() {
-			int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
-			int val = testvalues::PEEK_OFF;
-			socklen_t len = sizeof(val);
-			setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
-			getsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, &len);
-		}, ENTRY_VERIFY_CB(GetIntSockOptSystemCall, {
-			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
-		}), EXIT_VERIFY_CB(GetIntSockOptSystemCall, {
-			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
-			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+	TestSpec{SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				int val = testvalues::PEEK_OFF;
+				socklen_t len = sizeof(val);
+				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
+				getsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, &len);
+			},
+			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = testvalues::PEEK_OFF;
@@ -1741,25 +1709,24 @@ const auto TESTS = std::array{
 				*len = sizeof(*val);
 				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, val, *len);
 				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, val, len);
-			})
-		},
-		"int"
-	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
-			int val = testvalues::PEEK_OFF;
-			socklen_t len = sizeof(val);
-			setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
-			socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, &val, &len);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_GetIntSockOpt, {
+			}))
+		}, ENTRY_VERIFY_CB(GetIntSockOptSystemCall, {
 			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
-		}), EXIT_VERIFY_CB(SocketCall_GetIntSockOpt, {
+		}), EXIT_VERIFY_CB(GetIntSockOptSystemCall, {
 			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
 			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+		}),
+		"int"
+	},
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				int val = testvalues::PEEK_OFF;
+				socklen_t len = sizeof(val);
+				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
+				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, &val, &len);
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = testvalues::PEEK_OFF;
@@ -1767,55 +1734,59 @@ const auto TESTS = std::array{
 				*len = sizeof(*val);
 				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, val, *len);
 				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, val, len);
-			})
-		},
-		"getsockopt(int)",
-		{clues::ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(SocketCall_GetIntSockOpt, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
+		}), EXIT_VERIFY_CB(SocketCall_GetIntSockOpt, {
+			VERIFY(verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
+			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
+		}),
+		"getsockopt(int)"
 	},
-	TestSpec{SystemCallNr::SETSOCKOPT, []() {
-			int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
-			int val = testvalues::PEEK_OFF;
-			socklen_t len = sizeof(val);
-			setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
+	TestSpec{SystemCallNr::SETSOCKOPT, Invokers{
+			[]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				int val = testvalues::PEEK_OFF;
+				socklen_t len = sizeof(val);
+				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				auto val = alloc_struct32<int>();
+				*val = testvalues::PEEK_OFF;
+				int len = sizeof(*val);
+				syscall32(SyscallNr32::SETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF,
+						val, len);
+			}))
 		}, ENTRY_VERIFY_CB(SetIntSockOptSystemCall, {
 			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
 		}), EXIT_VERIFY_CB(SetIntSockOptSystemCall, {
 			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
 			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
-		}), IgnoreCalls::AUTO, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
-				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
-				auto val = alloc_struct32<int>();
-				*val = testvalues::PEEK_OFF;
-				int len = sizeof(*val);
-				syscall32(SyscallNr32::SETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, val, len);
-			})
-		},
+		}),
 		"int"
 	},
-	TestSpec{SystemCallNr::SOCKETCALL, []() {
-#ifdef COSMOS_I386
-			int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
-			int val = testvalues::PEEK_OFF;
-			socklen_t len = sizeof(val);
-			socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
-#endif
-		}, ENTRY_VERIFY_CB(SocketCall_SetIntSockOpt, {
-			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
-		}), EXIT_VERIFY_CB(SocketCall_SetIntSockOpt, {
-			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
-			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls::AUTO, []() {
+	TestSpec{SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				int val = testvalues::PEEK_OFF;
+				socklen_t len = sizeof(val);
+				socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = testvalues::PEEK_OFF;
 				int len = sizeof(*val);
 				socketcall32(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, val, len);
-			})
-		},
-		"setsockopt(int)",
-		{clues::ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(SocketCall_SetIntSockOpt, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
+		}), EXIT_VERIFY_CB(SocketCall_SetIntSockOpt, {
+			VERIFY(verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int)));
+			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
+		}),
+		"setsockopt(int)"
 	},
 };
 
