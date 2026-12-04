@@ -176,6 +176,15 @@ T alloc_abi(size_t bytes) {
 #	define I386_ONLY(...)
 #endif
 
+#if defined(COSMOS_X86_64) || defined(COSMOS_AARCH64)
+#	define ABI64_ONLY(INVOKER, ...) InvokerConfig{ \
+		INVOKER, \
+		clues::get_default_abi() \
+		__VA_OPT__(,) __VA_ARGS__ \
+	},
+#else
+#	define ABI64_ONLY(...)
+#endif
 
 #ifdef TEST_I386_EMU
 

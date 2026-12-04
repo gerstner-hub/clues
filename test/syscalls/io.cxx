@@ -310,17 +310,13 @@ bool verify_ppoll_entry(const clues::PPollSystemCall &sc) {
 
 const auto TESTS = std::array{
 
-	TestSpec{SystemCallNr::IOCTL, []() {
-			int fd = open("/", O_RDONLY|O_DIRECTORY);
-			int attr;
-			ioctl(fd, FS_IOC_GETFLAGS, &attr);
-		}, ENTRY_VERIFY_CB(IoCtlSystemCall, {
-			VERIFY(sc.fd.fd() == cosmos::FileNum{FIRST_FD});
-			VERIFY(sc.request.value() == FS_IOC_GETFLAGS);
-		}), EXIT_VERIFY_CB(IoCtlSystemCall, {
-			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
+	TestSpec{SystemCallNr::IOCTL, Invokers{
+			[]() {
+				int fd = open("/", O_RDONLY|O_DIRECTORY);
+				int attr;
+				ioctl(fd, FS_IOC_GETFLAGS, &attr);
+			},
+			I386_CROSS_ABI(([]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY);
 				auto attr = alloc32<int*>(sizeof(int));
 				/* this has the highest bit set, avoid any
@@ -328,13 +324,29 @@ const auto TESTS = std::array{
 				 * int32_t */
 				constexpr int32_t flags = FS_IOC_GETFLAGS;
 				syscall32(SyscallNr32::IOCTL, fd, flags, attr);
-			})}
-	}, TestSpec{SystemCallNr::READ, []() {
-			int fd = open("/etc/fstab", O_RDONLY);
-			char buffer[1024];
-			if (read(fd, buffer, sizeof(buffer)) < 0) {
+			}))
+		}, ENTRY_VERIFY_CB(IoCtlSystemCall, {
+			VERIFY(sc.fd.fd() == cosmos::FileNum{FIRST_FD});
+			VERIFY(sc.request.value() == FS_IOC_GETFLAGS);
+		}), EXIT_VERIFY_CB(IoCtlSystemCall, {
+			VERIFY(sc.hasResultValue());
+		}),
+	},
+	TestSpec{SystemCallNr::READ, Invokers{
+			[]() {
+				int fd = open("/etc/fstab", O_RDONLY);
+				char buffer[1024];
+				if (read(fd, buffer, sizeof(buffer)) < 0) {
 
-			}
+				}
+			},
+			I386_CROSS_ABI(([]() {
+				auto path = alloc_str32("/etc/fstab");
+				int fd = open(path, O_RDONLY);
+				auto buffer = alloc32<char*>(1024);
+				if (syscall32(SyscallNr32::READ, fd, buffer, 1024) < 0) {
+				}
+			}))
 		}, ENTRY_VERIFY_CB(ReadSystemCall, {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.count.value() == 1024);
@@ -343,24 +355,27 @@ const auto TESTS = std::array{
 			VERIFY(sc.buf.availableBytes() > 0);
 			VERIFY(sc.buf.data().size() <= sc.buf.availableBytes());
 			VERIFY(sc.read.value() == sc.buf.availableBytes());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
-				auto path = alloc_str32("/etc/fstab");
-				int fd = open(path, O_RDONLY);
-				auto buffer = alloc32<char*>(1024);
-				if (syscall32(SyscallNr32::READ, fd, buffer, 1024) < 0) {
+		}),
+	},
+	TestSpec{SystemCallNr::READ, Invokers{
+			[]() {
+				int pipes[2];
+				if (pipe2(pipes, O_NONBLOCK) < 0) {
+
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::READ, []() {
-			int pipes[2];
-			if (pipe2(pipes, O_NONBLOCK) < 0) {
+				char buffer[1024];
+				if (read(pipes[0], buffer, sizeof(buffer)) < 0) {
 
-			}
-			char buffer[1024];
-			if (read(pipes[0], buffer, sizeof(buffer)) < 0) {
-
-			}
+				}
+			},
+			I386_CROSS_ABI(([]() {
+				auto pipes = *alloc_struct32<int[2]>();
+				if (pipe2(pipes, O_NONBLOCK) < 0) {
+				}
+				auto buffer = alloc32<char*>(1024);
+				if (syscall32(SyscallNr32::READ, pipes[0], buffer, 1024) < 0) {
+				}
+			}))
 		}, ENTRY_VERIFY_CB(ReadSystemCall, {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.count.value() == 1024);
@@ -368,40 +383,53 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasErrorCode());
 			VERIFY(sc.buf.availableBytes() == 0);
 			VERIFY(sc.buf.data().empty());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
-				auto pipes = *alloc_struct32<int[2]>();
-				if (pipe2(pipes, O_NONBLOCK) < 0) {
-				}
-				auto buffer = alloc32<char*>(1024);
-				if (syscall32(SyscallNr32::READ, pipes[0], buffer, 1024) < 0) {
-				}
-			})
-		},
+		}),
 		"failed read"
-	}, TestSpec{SystemCallNr::READV, []() {
-			int pipes[2];
-			if (pipe2(pipes, 0) < 0) {
+	},
+	TestSpec{SystemCallNr::READV, Invokers{
+			[]() {
+				int pipes[2];
+				if (pipe2(pipes, 0) < 0) {
 
-			}
+				}
 
-			constexpr std::string_view DATA{"test"};
+				constexpr std::string_view DATA{"test"};
 
-			if (::write(pipes[1], DATA.data(), DATA.size()) != DATA.size()) {
+				if (::write(pipes[1], DATA.data(), DATA.size()) != DATA.size()) {
 
-			}
+				}
 
-			char buf1[128];
-			char buf2[200];
-			struct iovec vec[2];
-			vec[0].iov_base = (void*)buf1;
-			vec[0].iov_len = sizeof(buf1);
-			vec[1].iov_base = (void*)buf2;
-			vec[1].iov_len = sizeof(buf2);
-			if (::readv(pipes[0], vec,
-						sizeof(vec) / sizeof(struct iovec)) < 0) {
+				char buf1[128];
+				char buf2[200];
+				struct iovec vec[2];
+				vec[0].iov_base = (void*)buf1;
+				vec[0].iov_len = sizeof(buf1);
+				vec[1].iov_base = (void*)buf2;
+				vec[1].iov_len = sizeof(buf2);
+				if (::readv(pipes[0], vec,
+							sizeof(vec) / sizeof(struct iovec)) < 0) {
 
-			}
+				}
+			},
+			I386_CROSS_ABI(([]() {
+				auto pipes = *alloc_struct32<int[2]>();
+				if (pipe2(pipes, 0) < 0) {
+				}
+				auto buf1 = alloc32<char*>(128);
+				auto buf2 = alloc32<char*>(200);
+				auto data = alloc_str32("test");
+				if (write(pipes[1], data, 4) != 4) {
+
+				}
+
+				auto vec = *alloc_struct32<clues::iovec32[2]>();
+				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
+				vec[0].iov_len = 128;
+				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
+				vec[1].iov_len = 200;
+				if (syscall32(SyscallNr32::READV, pipes[0], vec, 2) < 0) {
+				}
+			}))
 		}, ENTRY_VERIFY_CB(ReadVSystemCall, {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
@@ -424,17 +452,33 @@ const auto TESTS = std::array{
 			VERIFY(sc.read.value() == 4);
 			const std::string_view data{(const char*)buffers[0].data.data(), buffers[0].data.size()};
 			VERIFY(data == "test");
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{7}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::READV, Invokers{
+			[]() {
+				int pipes[2];
+				if (pipe2(pipes, O_NONBLOCK) < 0) {
+
+				}
+
+				char buf1[128];
+				char buf2[200];
+				struct iovec vec[2];
+				vec[0].iov_base = (void*)buf1;
+				vec[0].iov_len = sizeof(buf1);
+				vec[1].iov_base = (void*)buf2;
+				vec[1].iov_len = sizeof(buf2);
+				if (::readv(pipes[0], vec,
+							sizeof(vec) / sizeof(struct iovec)) < 0) {
+
+				}
+			},
+			I386_CROSS_ABI(([]() {
 				auto pipes = *alloc_struct32<int[2]>();
-				if (pipe2(pipes, 0) < 0) {
+				if (pipe2(pipes, O_NONBLOCK) < 0) {
 				}
 				auto buf1 = alloc32<char*>(128);
 				auto buf2 = alloc32<char*>(200);
-				auto data = alloc_str32("test");
-				if (write(pipes[1], data, 4) != 4) {
-
-				}
 
 				auto vec = *alloc_struct32<clues::iovec32[2]>();
 				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
@@ -443,25 +487,7 @@ const auto TESTS = std::array{
 				vec[1].iov_len = 200;
 				if (syscall32(SyscallNr32::READV, pipes[0], vec, 2) < 0) {
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::READV, []() {
-			int pipes[2];
-			if (pipe2(pipes, O_NONBLOCK) < 0) {
-
-			}
-
-			char buf1[128];
-			char buf2[200];
-			struct iovec vec[2];
-			vec[0].iov_base = (void*)buf1;
-			vec[0].iov_len = sizeof(buf1);
-			vec[1].iov_base = (void*)buf2;
-			vec[1].iov_len = sizeof(buf2);
-			if (::readv(pipes[0], vec,
-						sizeof(vec) / sizeof(struct iovec)) < 0) {
-
-			}
+			}))
 		}, ENTRY_VERIFY_CB(ReadVSystemCall, {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
@@ -482,46 +508,51 @@ const auto TESTS = std::array{
 			VERIFY(buffers[0].filled == 0);
 			VERIFY(buffers[1].filled == 0);
 			VERIFY(sc.read.value() == 0);
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
-				auto pipes = *alloc_struct32<int[2]>();
-				if (pipe2(pipes, O_NONBLOCK) < 0) {
+		}),
+		"failed read"
+	},
+	TestSpec{SystemCallNr::PREADV, Invokers{
+			[]() {
+				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+
+				if (fd < 0)
+					return;
+
+				constexpr std::string_view DATA{"test data for positioned vector read"};
+
+				if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
+					return;
 				}
-				auto buf1 = alloc32<char*>(128);
-				auto buf2 = alloc32<char*>(200);
+
+				char buf1[10];
+				char buf2[20];
+				struct iovec vec[2];
+				vec[0].iov_base = (void*)buf1;
+				vec[0].iov_len = sizeof(buf1);
+				vec[1].iov_base = (void*)buf2;
+				vec[1].iov_len = sizeof(buf2);
+				if (::preadv(fd, vec, sizeof(vec) / sizeof(struct iovec), 5) < 0) {
+
+				}
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+				auto buf1 = alloc32<char*>(10);
+				auto buf2 = alloc32<char*>(20);
+				auto data = alloc_str32("test data for positioned vector read");
+				const ssize_t len = strlen(data);
+				if (write(fd, data, len) != len) {
+					return;
+				}
 
 				auto vec = *alloc_struct32<clues::iovec32[2]>();
 				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
-				vec[0].iov_len = 128;
+				vec[0].iov_len = 10;
 				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
-				vec[1].iov_len = 200;
-				if (syscall32(SyscallNr32::READV, pipes[0], vec, 2) < 0) {
+				vec[1].iov_len = 20;
+				if (syscall32(SyscallNr32::PREADV, fd, vec, 2, 5, 0) < 0) {
 				}
-			})
-		},
-		"failed read"
-	}, TestSpec{SystemCallNr::PREADV, []() {
-			int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
-
-			if (fd < 0)
-				return;
-
-			constexpr std::string_view DATA{"test data for positioned vector read"};
-
-			if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
-				return;
-			}
-
-			char buf1[10];
-			char buf2[20];
-			struct iovec vec[2];
-			vec[0].iov_base = (void*)buf1;
-			vec[0].iov_len = sizeof(buf1);
-			vec[1].iov_base = (void*)buf2;
-			vec[1].iov_len = sizeof(buf2);
-			if (::preadv(fd, vec, sizeof(vec) / sizeof(struct iovec), 5) < 0) {
-
-			}
+			}))
 		}, ENTRY_VERIFY_CB(PReadVSystemCall, {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
@@ -543,8 +574,66 @@ const auto TESTS = std::array{
 			VERIFY(buffers[0].filled == 10);
 			VERIFY(buffers[1].filled == 20);
 			VERIFY(sc.read.value() == 30);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{6}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::PREADV, Invokers{
+			[]() {
+				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+
+				if (fd < 0)
+					return;
+
+				char buf[64];
+				struct iovec vec;
+				vec.iov_base = (void*)buf;
+				vec.iov_len = sizeof(buf);
+				if (::preadv(fd, &vec, 1, LARGE_OFFSET64) < 0) {
+
+				}
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+
+				auto buf = alloc32<char*>(20);
+				auto vec = alloc_struct32<clues::iovec32>();
+				vec->iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf));
+				vec->iov_len = 20;
+				/* large offset composed of 1 high bit and one low bit */
+				if (syscall32(SyscallNr32::PREADV, fd, vec, 1, 2, 1) < 0) {
+				}
+			}))
+		}, ENTRY_VERIFY_CB(PReadVSystemCall, {
+			VERIFY(sc.offset.value() == LARGE_OFFSET64);
+		}), EXIT_VERIFY_CB(PReadVSystemCall, {
+			(void)sc;
+		}),
+		"64-bit offset"
+	},
+	TestSpec{SystemCallNr::PREADV2, Invokers{
+			[]() {
+				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+
+				if (fd < 0)
+					return;
+
+				constexpr std::string_view DATA{"test data for positioned vector read"};
+
+				if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
+					return;
+				}
+
+				char buf1[10];
+				char buf2[20];
+				struct iovec vec[2];
+				vec[0].iov_base = (void*)buf1;
+				vec[0].iov_len = sizeof(buf1);
+				vec[1].iov_base = (void*)buf2;
+				vec[1].iov_len = sizeof(buf2);
+				if (::preadv2(fd, vec, sizeof(vec) / sizeof(struct iovec), 5, RWF_HIPRI) < 0) {
+
+				}
+			},
+			I386_CROSS_ABI(([]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 				auto buf1 = alloc32<char*>(10);
 				auto buf2 = alloc32<char*>(20);
@@ -559,62 +648,9 @@ const auto TESTS = std::array{
 				vec[0].iov_len = 10;
 				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
 				vec[1].iov_len = 20;
-				if (syscall32(SyscallNr32::PREADV, fd, vec, 2, 5, 0) < 0) {
+				if (syscall32(SyscallNr32::PREADV2, fd, vec, 2, 5, 0, RWF_HIPRI) < 0) {
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::PREADV, []() {
-			int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
-
-			if (fd < 0)
-				return;
-
-			char buf[64];
-			struct iovec vec;
-			vec.iov_base = (void*)buf;
-			vec.iov_len = sizeof(buf);
-			if (::preadv(fd, &vec, 1, LARGE_OFFSET64) < 0) {
-
-			}
-		}, ENTRY_VERIFY_CB(PReadVSystemCall, {
-			VERIFY(sc.offset.value() == LARGE_OFFSET64);
-		}), EXIT_VERIFY_CB(PReadVSystemCall, {
-			(void)sc;
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
-				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
-
-				auto buf = alloc32<char*>(20);
-				auto vec = alloc_struct32<clues::iovec32>();
-				vec->iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf));
-				vec->iov_len = 20;
-				/* large offset composed of 1 high bit and one low bit */
-				if (syscall32(SyscallNr32::PREADV, fd, vec, 1, 2, 1) < 0) {
-				}
-			})
-		}, "64-bit offset"
-	}, TestSpec{SystemCallNr::PREADV2, []() {
-			int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
-
-			if (fd < 0)
-				return;
-
-			constexpr std::string_view DATA{"test data for positioned vector read"};
-
-			if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
-				return;
-			}
-
-			char buf1[10];
-			char buf2[20];
-			struct iovec vec[2];
-			vec[0].iov_base = (void*)buf1;
-			vec[0].iov_len = sizeof(buf1);
-			vec[1].iov_base = (void*)buf2;
-			vec[1].iov_len = sizeof(buf2);
-			if (::preadv2(fd, vec, sizeof(vec) / sizeof(struct iovec), 5, RWF_HIPRI) < 0) {
-
-			}
+			}))
 		}, ENTRY_VERIFY_CB(PReadV2SystemCall, {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
@@ -637,32 +673,21 @@ const auto TESTS = std::array{
 			VERIFY(buffers[0].filled == 10);
 			VERIFY(buffers[1].filled == 20);
 			VERIFY(sc.read.value() == 30);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{6}, []() {
-				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
-				auto buf1 = alloc32<char*>(10);
-				auto buf2 = alloc32<char*>(20);
-				auto data = alloc_str32("test data for positioned vector read");
-				const ssize_t len = strlen(data);
-				if (write(fd, data, len) != len) {
-					return;
-				}
+		}),
+	},
+	TestSpec{SystemCallNr::WRITE, Invokers{
+			[]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
+				const char buffer[] = "abcdefgh";
+				if (write(fd, buffer, sizeof(buffer)) < 0) {
 
-				auto vec = *alloc_struct32<clues::iovec32[2]>();
-				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
-				vec[0].iov_len = 10;
-				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
-				vec[1].iov_len = 20;
-				if (syscall32(SyscallNr32::PREADV2, fd, vec, 2, 5, 0, RWF_HIPRI) < 0) {
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::WRITE, []() {
-			int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-			const char buffer[] = "abcdefgh";
-			if (write(fd, buffer, sizeof(buffer)) < 0) {
-
-			}
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
+				auto buffer = alloc_str32("abcdefgh");
+				syscall32(SyscallNr32::WRITE, fd, buffer, strlen(buffer) + 1);
+			}))
 		}, ENTRY_VERIFY_CB(WriteSystemCall, {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.buf.data().size() == 9);
@@ -679,32 +704,44 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasResultValue());
 			// partial writes should not occur here
 			VERIFY(sc.written.value() == 9);
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
-				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-				auto buffer = alloc_str32("abcdefgh");
-				syscall32(SyscallNr32::WRITE, fd, buffer, strlen(buffer) + 1);
-			})
-		}
-	}, TestSpec{SystemCallNr::WRITEV, []() {
-			int pipes[2];
-			if (pipe2(pipes, 0) < 0) {
+		}),
+	},
+	TestSpec{SystemCallNr::WRITEV, Invokers{
+			[]() {
+				int pipes[2];
+				if (pipe2(pipes, 0) < 0) {
 
-			}
+				}
 
-			constexpr std::string_view DATA1{"test1"};
-			constexpr std::string_view DATA2{"test20"};
+				constexpr std::string_view DATA1{"test1"};
+				constexpr std::string_view DATA2{"test20"};
 
-			struct iovec vec[2];
-			vec[0].iov_base = (void*)DATA1.data();
-			vec[0].iov_len = DATA1.size();
-			vec[1].iov_base = (void*)DATA2.data();
-			vec[1].iov_len = DATA2.size();
+				struct iovec vec[2];
+				vec[0].iov_base = (void*)DATA1.data();
+				vec[0].iov_len = DATA1.size();
+				vec[1].iov_base = (void*)DATA2.data();
+				vec[1].iov_len = DATA2.size();
 
-			if (::writev(pipes[1], vec, sizeof(vec) / sizeof(struct iovec)) != DATA1.size() + DATA2.size()) {
+				if (::writev(pipes[1], vec, sizeof(vec) / sizeof(struct iovec)) != DATA1.size() + DATA2.size()) {
 
-			}
+				}
 
+			},
+			I386_CROSS_ABI(([]() {
+				auto pipes = *alloc_struct32<int[2]>();
+				if (pipe2(pipes, 0) < 0) {
+				}
+				auto buf1 = alloc_str32("test1");
+				auto buf2 = alloc_str32("test20");
+
+				auto vec = *alloc_struct32<clues::iovec32[2]>();
+				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
+				vec[0].iov_len = 5;
+				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
+				vec[1].iov_len = 6;
+				if (syscall32(SyscallNr32::WRITEV, pipes[1], vec, 2) < 0) {
+				}
+			}))
 		}, ENTRY_VERIFY_CB(WriteVSystemCall, {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == SECOND_FD);
@@ -723,11 +760,30 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(WriteVSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.written.value() == 11);
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
-				auto pipes = *alloc_struct32<int[2]>();
-				if (pipe2(pipes, 0) < 0) {
+		}),
+	},
+	TestSpec{SystemCallNr::PWRITEV, Invokers{
+			[]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
+				if (fd < 0)
+					return;
+
+				constexpr std::string_view DATA1{"test1"};
+				constexpr std::string_view DATA2{"test20"};
+
+				struct iovec vec[2];
+				vec[0].iov_base = (void*)DATA1.data();
+				vec[0].iov_len = DATA1.size();
+				vec[1].iov_base = (void*)DATA2.data();
+				vec[1].iov_len = DATA2.size();
+
+				if (::pwritev(fd, vec, sizeof(vec) /
+							sizeof(struct iovec), 15) != DATA1.size() + DATA2.size()) {
+					return;
 				}
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
 				auto buf1 = alloc_str32("test1");
 				auto buf2 = alloc_str32("test20");
 
@@ -736,28 +792,9 @@ const auto TESTS = std::array{
 				vec[0].iov_len = 5;
 				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
 				vec[1].iov_len = 6;
-				if (syscall32(SyscallNr32::WRITEV, pipes[1], vec, 2) < 0) {
+				if (syscall32(SyscallNr32::PWRITEV, fd, vec, 2, 15, 0) < 0) {
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::PWRITEV, []() {
-			int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-			if (fd < 0)
-				return;
-
-			constexpr std::string_view DATA1{"test1"};
-			constexpr std::string_view DATA2{"test20"};
-
-			struct iovec vec[2];
-			vec[0].iov_base = (void*)DATA1.data();
-			vec[0].iov_len = DATA1.size();
-			vec[1].iov_base = (void*)DATA2.data();
-			vec[1].iov_len = DATA2.size();
-
-			if (::pwritev(fd, vec, sizeof(vec) /
-						sizeof(struct iovec), 15) != DATA1.size() + DATA2.size()) {
-				return;
-			}
+			}))
 		}, ENTRY_VERIFY_CB(PWriteVSystemCall, {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
@@ -773,41 +810,25 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(PWriteVSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.written.value() == 11);
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{4}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::PWRITEV, Invokers{
+			[]() {
 				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-				auto buf1 = alloc_str32("test1");
-				auto buf2 = alloc_str32("test20");
+				if (fd < 0)
+					return;
 
-				auto vec = *alloc_struct32<clues::iovec32[2]>();
-				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
-				vec[0].iov_len = 5;
-				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
-				vec[1].iov_len = 6;
-				if (syscall32(SyscallNr32::PWRITEV, fd, vec, 2, 15, 0) < 0) {
+				constexpr std::string_view DATA1{"test1"};
+
+				struct iovec vec;
+				vec.iov_base = (void*)DATA1.data();
+				vec.iov_len = DATA1.size();
+
+				if (::pwritev(fd, &vec, 1, LARGE_OFFSET64) < 0) {
+					return;
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::PWRITEV, []() {
-			int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-			if (fd < 0)
-				return;
-
-			constexpr std::string_view DATA1{"test1"};
-
-			struct iovec vec;
-			vec.iov_base = (void*)DATA1.data();
-			vec.iov_len = DATA1.size();
-
-			if (::pwritev(fd, &vec, 1, LARGE_OFFSET64) < 0) {
-				return;
-			}
-		}, ENTRY_VERIFY_CB(PWriteVSystemCall, {
-			VERIFY(sc.offset.value() == LARGE_OFFSET64);
-		}), EXIT_VERIFY_CB(PWriteVSystemCall, {
-			(void)sc;
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
+			},
+			I386_CROSS_ABI(([]() {
 				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
 				auto buf1 = alloc_str32("test1");
 
@@ -817,25 +838,46 @@ const auto TESTS = std::array{
 				/* 64-bit offset comprised of 1 high bit and 1 low bit */
 				if (syscall32(SyscallNr32::PWRITEV, fd, vec, 1, 2, 1) < 0) {
 				}
-			})
-		}, "64-bit offset"
-	}, TestSpec{SystemCallNr::PWRITEV2, []() {
-			int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-			if (fd < 0)
-				return;
+			}))
+		}, ENTRY_VERIFY_CB(PWriteVSystemCall, {
+			VERIFY(sc.offset.value() == LARGE_OFFSET64);
+		}), EXIT_VERIFY_CB(PWriteVSystemCall, {
+			(void)sc;
+		}),
+		"64-bit offset"
+	},
+	TestSpec{SystemCallNr::PWRITEV2, Invokers{
+			[]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
+				if (fd < 0)
+					return;
 
-			constexpr std::string_view DATA1{"test1"};
-			constexpr std::string_view DATA2{"test20"};
+				constexpr std::string_view DATA1{"test1"};
+				constexpr std::string_view DATA2{"test20"};
 
-			struct iovec vec[2];
-			vec[0].iov_base = (void*)DATA1.data();
-			vec[0].iov_len = DATA1.size();
-			vec[1].iov_base = (void*)DATA2.data();
-			vec[1].iov_len = DATA2.size();
+				struct iovec vec[2];
+				vec[0].iov_base = (void*)DATA1.data();
+				vec[0].iov_len = DATA1.size();
+				vec[1].iov_base = (void*)DATA2.data();
+				vec[1].iov_len = DATA2.size();
 
-			if (::pwritev2(fd, vec, sizeof(vec) / sizeof(struct iovec), 15, RWF_HIPRI) != DATA1.size() + DATA2.size()) {
-				return;
-			}
+				if (::pwritev2(fd, vec, sizeof(vec) / sizeof(struct iovec), 15, RWF_HIPRI) != DATA1.size() + DATA2.size()) {
+					return;
+				}
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
+				auto buf1 = alloc_str32("test1");
+				auto buf2 = alloc_str32("test20");
+
+				auto vec = *alloc_struct32<clues::iovec32[2]>();
+				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
+				vec[0].iov_len = 5;
+				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
+				vec[1].iov_len = 6;
+				if (syscall32(SyscallNr32::PWRITEV2, fd, vec, 2, 15, 0, RWF_HIPRI) < 0) {
+				}
+			}))
 		}, ENTRY_VERIFY_CB(PWriteV2SystemCall, {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
@@ -852,27 +894,23 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(PWriteVSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.written.value() == 11);
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{4}, []() {
-				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-				auto buf1 = alloc_str32("test1");
-				auto buf2 = alloc_str32("test20");
+		}),
+	},
+	TestSpec{SystemCallNr::PREAD64, Invokers{
+			[]() {
+				int fd = open("/etc/fstab", O_RDONLY);
+				char buffer[1024];
+				if (pread(fd, buffer, sizeof(buffer), 100) < 0) {
 
-				auto vec = *alloc_struct32<clues::iovec32[2]>();
-				vec[0].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf1));
-				vec[0].iov_len = 5;
-				vec[1].iov_base = static_cast<uint32_t>(reinterpret_cast<intptr_t>(buf2));
-				vec[1].iov_len = 6;
-				if (syscall32(SyscallNr32::PWRITEV2, fd, vec, 2, 15, 0, RWF_HIPRI) < 0) {
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::PREAD64, []() {
-			int fd = open("/etc/fstab", O_RDONLY);
-			char buffer[1024];
-			if (pread(fd, buffer, sizeof(buffer), 100) < 0) {
-
-			}
+			},
+			I386_CROSS_ABI(([]() {
+				auto path = alloc_str32("/etc/fstab");
+				int fd = open(path, O_RDONLY);
+				auto buffer = alloc32<char*>(1024);
+				if (syscall32(SyscallNr32::PREAD64, fd, buffer, 1024, 100) < 0) {
+				}
+			}))
 		}, ENTRY_VERIFY_CB(PRead64SystemCall, {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.count.value() == 1024);
@@ -882,24 +920,25 @@ const auto TESTS = std::array{
 			VERIFY(sc.buf.availableBytes() > 0);
 			VERIFY(sc.buf.data().size() <= sc.buf.availableBytes());
 			VERIFY(sc.read.value() == sc.buf.availableBytes());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
-				auto path = alloc_str32("/etc/fstab");
-				int fd = open(path, O_RDONLY);
-				auto buffer = alloc32<char*>(1024);
-				if (syscall32(SyscallNr32::PREAD64, fd, buffer, 1024, 100) < 0) {
+		}),
+	},
+	TestSpec{SystemCallNr::PWRITE64, Invokers{
+			[]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
+				const char buffer[] = "abcdefgh";
+				if (write(fd, buffer, sizeof(buffer)) < 0) {
+
 				}
-			})
-		}
-	}, TestSpec{SystemCallNr::PWRITE64, []() {
-			int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-			const char buffer[] = "abcdefgh";
-			if (write(fd, buffer, sizeof(buffer)) < 0) {
+				if (pwrite(fd, buffer, sizeof(buffer), sizeof(buffer) / 2) < 0) {
 
-			}
-			if (pwrite(fd, buffer, sizeof(buffer), sizeof(buffer) / 2) < 0) {
-
-			}
+				}
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
+				auto buffer = alloc_str32("abcdefgh");
+				syscall32(SyscallNr32::WRITE, fd, buffer, strlen(buffer) + 1);
+				syscall32(SyscallNr32::PWRITE64, fd, buffer, strlen(buffer) + 1, (strlen(buffer) + 1) / 2);
+			}))
 		}, ENTRY_VERIFY_CB(PWrite64SystemCall, {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.buf.data().size() == 9);
@@ -917,33 +956,21 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasResultValue());
 			// partial writes should not occur here
 			VERIFY(sc.written.value() == 9);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
-				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
-				auto buffer = alloc_str32("abcdefgh");
-				syscall32(SyscallNr32::WRITE, fd, buffer, strlen(buffer) + 1);
-				syscall32(SyscallNr32::PWRITE64, fd, buffer, strlen(buffer) + 1, (strlen(buffer) + 1) / 2);
-			})
-		}
-	}, TestSpec{SystemCallNr::LSEEK, []() {
-			int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+		}),
+	},
+	TestSpec{SystemCallNr::LSEEK, Invokers{
+			[]() {
+				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 
-			constexpr std::string_view DATA{"arbitrary data for testing lseek"};
+				constexpr std::string_view DATA{"arbitrary data for testing lseek"};
 
-			if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
-				return;
-			}
+				if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
+					return;
+				}
 
-			syscall(SYS_lseek, fd, -10L, SEEK_END);
-		}, ENTRY_VERIFY_CB(LSeekSystemCall, {
-			VERIFY(sc.fd.fd() == FIRST_FD);
-			VERIFY(sc.offset.value() == -10);
-			VERIFY(sc.whence.type() == cosmos::StreamIO::SeekType::END);
-		}), EXIT_VERIFY_CB(LSeekSystemCall, {
-			VERIFY(sc.hasResultValue());
-			VERIFY(sc.new_offset.value() == 22);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
+				syscall(SYS_lseek, fd, -10L, SEEK_END);
+			},
+			I386_CROSS_ABI(([]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 				constexpr std::string_view DATA{"arbitrary data for testing lseek"};
 				if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
@@ -951,27 +978,30 @@ const auto TESTS = std::array{
 				}
 
 				syscall32(SyscallNr32::LSEEK, fd, -10L, SEEK_END);
-			})
-		},
-	}, TestSpec{SystemCallNr::LLSEEK, []() {
-			int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
-
-			constexpr std::string_view DATA{"arbitrary data for testing lseek"};
-
-			if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
-				return;
-			}
-
-			/* this will automatically be translated into llseek() by glibc */
-			lseek(fd, LARGE_OFFSET64, SEEK_SET);
-		}, ENTRY_VERIFY_CB(LLSeekSystemCall, {
+			}))
+		}, ENTRY_VERIFY_CB(LSeekSystemCall, {
 			VERIFY(sc.fd.fd() == FIRST_FD);
-			VERIFY(sc.offset.value() == LARGE_OFFSET64);
-			VERIFY(sc.whence.type() == cosmos::StreamIO::SeekType::SET);
-		}), EXIT_VERIFY_CB(LLSeekSystemCall, {
+			VERIFY(sc.offset.value() == -10);
+			VERIFY(sc.whence.type() == cosmos::StreamIO::SeekType::END);
+		}), EXIT_VERIFY_CB(LSeekSystemCall, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
+			VERIFY(sc.new_offset.value() == 22);
+		}),
+	},
+	TestSpec{SystemCallNr::LLSEEK, Invokers{
+			I386_ONLY(([]() {
+				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
+
+				constexpr std::string_view DATA{"arbitrary data for testing lseek"};
+
+				if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
+					return;
+				}
+
+				/* this will automatically be translated into llseek() by glibc */
+				lseek(fd, LARGE_OFFSET64, SEEK_SET);
+			}))
+			I386_CROSS_ABI(([]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 				constexpr std::string_view DATA{"arbitrary data for testing lseek"};
 				if (::write(fd, DATA.data(), DATA.size()) != DATA.size()) {
@@ -981,17 +1011,33 @@ const auto TESTS = std::array{
 				auto new_off = alloc_struct32<off_t>();
 
 				syscall32(SyscallNr32::LLSEEK, fd, 1, 2, new_off, SEEK_SET);
-			})
-		}, "", {ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(LLSeekSystemCall, {
+			VERIFY(sc.fd.fd() == FIRST_FD);
+			VERIFY(sc.offset.value() == LARGE_OFFSET64);
+			VERIFY(sc.whence.type() == cosmos::StreamIO::SeekType::SET);
+		}), EXIT_VERIFY_CB(LLSeekSystemCall, {
+			VERIFY(sc.hasResultValue());
+		}),
 	},
 #ifdef CLUES_HAVE_PIPE1
-	TestSpec{SystemCallNr::PIPE, []() {
-			int pipes[2];
-			TWICE({
-				syscall(SYS_pipe, pipes);
-				close(pipes[0]);
-				close(pipes[1]);
-			});
+	TestSpec{SystemCallNr::PIPE, Invokers{
+			InvokerConfig{[]() {
+				int pipes[2];
+				TWICE({
+					syscall(SYS_pipe, pipes);
+					close(pipes[0]);
+					close(pipes[1]);
+				});
+				}, IgnoreCalls{3}},
+			I386_CROSS_ABI(([]() {
+				auto pipes = *alloc_struct32<int[2]>();
+				TWICE({
+					syscall32(SyscallNr32::PIPE, pipes);
+					close(pipes[0]);
+					close(pipes[1]);
+				});
+				}), IgnoreCalls{4})
 		}, ENTRY_VERIFY_CB(PipeSystemCall, {
 			VERIFY(sc.ends.readEnd() == cosmos::FileNum::INVALID);
 			VERIFY(sc.ends.writeEnd() == cosmos::FileNum::INVALID);
@@ -999,27 +1045,27 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.ends.readEnd() == FIRST_FD);
 			VERIFY(sc.ends.writeEnd() == SECOND_FD);
-		}), IgnoreCalls{3}, {
-			I386_CROSS_ABI(IgnoreCalls{4}, []() {
+		}),
+	},
+#endif
+	TestSpec{SystemCallNr::PIPE2, Invokers{
+			InvokerConfig{[]() {
+				int pipes[2];
+				TWICE({
+					if (pipe2(pipes, O_CLOEXEC|O_NONBLOCK) < 0) {
+						_exit(1);
+					}
+					close(pipes[0]);
+					close(pipes[1]);
+				})}, IgnoreCalls{3}},
+			I386_CROSS_ABI(([]() {
 				auto pipes = *alloc_struct32<int[2]>();
 				TWICE({
-					syscall32(SyscallNr32::PIPE, pipes);
+					syscall32(SyscallNr32::PIPE2, pipes, O_CLOEXEC|O_NONBLOCK);
 					close(pipes[0]);
 					close(pipes[1]);
 				});
-			})
-		}
-	},
-#endif
-	TestSpec{SystemCallNr::PIPE2, []() {
-			int pipes[2];
-			TWICE({
-				if (pipe2(pipes, O_CLOEXEC|O_NONBLOCK) < 0) {
-					_exit(1);
-				}
-				close(pipes[0]);
-				close(pipes[1]);
-			});
+				}), IgnoreCalls{4})
 		}, ENTRY_VERIFY_CB(Pipe2SystemCall, {
 			VERIFY(sc.ends.readEnd() == cosmos::FileNum::INVALID);
 			VERIFY(sc.ends.writeEnd() == cosmos::FileNum::INVALID);
@@ -1030,72 +1076,61 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.ends.readEnd() == FIRST_FD);
 			VERIFY(sc.ends.writeEnd() == SECOND_FD);
-		}), IgnoreCalls{3}, {
-			I386_CROSS_ABI(IgnoreCalls{4}, []() {
-				auto pipes = *alloc_struct32<int[2]>();
-				TWICE({
-					syscall32(SyscallNr32::PIPE2, pipes, O_CLOEXEC|O_NONBLOCK);
-					close(pipes[0]);
-					close(pipes[1]);
-				});
-			})
-		}
+		}),
 	},
 #ifdef SYS_eventfd
-	TestSpec{SystemCallNr::EVENTFD, []() {
-			int fd = syscall(SYS_eventfd, 14);
-			close(fd);
+	TestSpec{SystemCallNr::EVENTFD, Invokers{
+			[]() {
+				int fd = syscall(SYS_eventfd, 14);
+				close(fd);
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = syscall32(SyscallNr32::EVENTFD, 14);
+				close(fd);
+			}))
 		}, ENTRY_VERIFY_CB(EventFDSystemCall, {
 			VERIFY(sc.initval.value() == 14);
 		}), EXIT_VERIFY_CB(EventFDSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{}, []() {
-				int fd = syscall32(SyscallNr32::EVENTFD, 14);
-				close(fd);
-			})
-		}
+		}),
 	},
 #endif
-	TestSpec{SystemCallNr::EVENTFD2, []() {
-			int fd = eventfd(14, EFD_CLOEXEC);
-			close(fd);
+	TestSpec{SystemCallNr::EVENTFD2, Invokers{
+			[]() {
+				int fd = eventfd(14, EFD_CLOEXEC);
+				close(fd);
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = syscall32(SyscallNr32::EVENTFD2, 14, EFD_CLOEXEC);
+				close(fd);
+			}))
 		}, ENTRY_VERIFY_CB(EventFD2SystemCall, {
 			VERIFY(sc.initval.value() == 14);
 			VERIFY(sc.flags.flags() == cosmos::EventFile::Flag::CLOSE_ON_EXEC);
 		}), EXIT_VERIFY_CB(EventFDSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{}, []() {
-				int fd = syscall32(SyscallNr32::EVENTFD2, 14, EFD_CLOEXEC);
-				close(fd);
-			})
-		}
+		}),
 	},
 #ifdef SYS_select
 	/* new select on non-legacy ABIs */
-	TestSpec{SystemCallNr::SELECT, []() {
-			call_newselect(SYS_select);
+	TestSpec{SystemCallNr::SELECT, Invokers{
+			ABI64_ONLY(([]() {
+				call_newselect(SYS_select);
+			}))
 		}, ENTRY_VERIFY_CB(SelectSystemCall, {
 			VERIFY(verify_select_entry(sc));
 		}), EXIT_VERIFY_CB(SelectSystemCall, {
 			VERIFY(verify_select_exit(sc));
-		}), IgnoreCalls{2}, {
-		}, "", {ABI::X86_64, ABI::AARCH64}
+		})
 	},
 	/* new select on legacy ABIs */
-	TestSpec{SystemCallNr::NEWSELECT, []() {
-#ifdef COSMOS_I386
-			call_newselect(SYS__newselect);
-#endif
-		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_entry(sc));
-		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_exit(sc));
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
+	TestSpec{SystemCallNr::NEWSELECT, Invokers{
+			I386_ONLY(([]() {
+				call_newselect(SYS__newselect);
+			}))
+			I386_CROSS_ABI(([]() {
 				int fd[2];
 				if (pipe(fd) < 0) {
 					return;
@@ -1120,47 +1155,47 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::NEWSELECT, writefd + 1,
 						readset, writeset, nullptr, tv);
 				}
-		)}, "", {ABI::I386}
+			))
+		}, ENTRY_VERIFY_CB(SelectSystemCall, {
+			VERIFY(verify_select_entry(sc));
+		}), EXIT_VERIFY_CB(SelectSystemCall, {
+			VERIFY(verify_select_exit(sc));
+		}),
 	},
 	/* old select on legacy ABIs */
-	TestSpec{SystemCallNr::SELECT, []() {
-#	ifdef COSMOS_I386
-			int fd[2];
-			if (pipe(fd) < 0) {
-				return;
-			}
+	TestSpec{SystemCallNr::SELECT, Invokers{
+			I386_ONLY(([]() {
+				int fd[2];
+				if (pipe(fd) < 0) {
+					return;
+				}
 
-			int readfd = fd[0];
-			int writefd = fd[1];
-			writefd = dup2(writefd, 1023);
+				int readfd = fd[0];
+				int writefd = fd[1];
+				writefd = dup2(writefd, 1023);
 
-			fd_set readset, writeset;
+				fd_set readset, writeset;
 
-			FD_ZERO(&readset);
-			FD_ZERO(&writeset);
+				FD_ZERO(&readset);
+				FD_ZERO(&writeset);
 
-			FD_SET(readfd, &readset);
-			FD_SET(writefd, &writeset);
+				FD_SET(readfd, &readset);
+				FD_SET(writefd, &writeset);
 
-			canon_timeval tv;
-			tv.tv_sec = 50;
-			tv.tv_usec = 100;
-			clues::select_arg_struct args;
+				canon_timeval tv;
+				tv.tv_sec = 50;
+				tv.tv_usec = 100;
+				clues::select_arg_struct args;
 
-			args.nfds = writefd + 1;
-			args.readset = reinterpret_cast<uint32_t>(&readset);
-			args.writeset = reinterpret_cast<uint32_t>(&writeset);
-			args.exceptset = 0;
-			args.timeval = reinterpret_cast<uint32_t>(&tv);
+				args.nfds = writefd + 1;
+				args.readset = reinterpret_cast<uint32_t>(&readset);
+				args.writeset = reinterpret_cast<uint32_t>(&writeset);
+				args.exceptset = 0;
+				args.timeval = reinterpret_cast<uint32_t>(&tv);
 
-			syscall(SYS_select, &args);
-#	endif // I386
-		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_entry(sc, true));
-		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_exit(sc, true));
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{6}, []() {
+				syscall(SYS_select, &args);
+			}))
+			I386_CROSS_ABI(([]() {
 				int fd[2];
 				if (pipe(fd) < 0) {
 					return;
@@ -1189,43 +1224,51 @@ const auto TESTS = std::array{
 				args->timeval = (uintptr_t)(tv);
 
 				syscall32(SyscallNr32::SELECT, args);
-			})
-		}, "oldselect", {ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(SelectSystemCall, {
+			VERIFY(verify_select_entry(sc, true));
+		}), EXIT_VERIFY_CB(SelectSystemCall, {
+			VERIFY(verify_select_exit(sc, true));
+		}),
+		"oldselect"
 	},
 #endif // SYS_select
 	/* available on all ABIs, but uses 32-bit timespec on I386 */
-	TestSpec{SystemCallNr::PSELECT6, []() {
-			call_pselect<>();
-		}, ENTRY_VERIFY_CB(PSelectSystemCall, {
-			VERIFY(verify_pselect_entry(sc));
-		}), EXIT_VERIFY_CB(PSelectSystemCall, {
-			VERIFY(verify_pselect_exit(sc));
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{7}, []() {
+	TestSpec{SystemCallNr::PSELECT6, Invokers{
+			[]() {
+				call_pselect<>();
+			},
+			I386_CROSS_ABI(([]() {
 				call_pselect32<clues::timespec32>();
-			})
-		}
-	},
-#ifdef COSMOS_X86
-	/* variant on I386 using 64-bit timespec */
-	TestSpec{SystemCallNr::PSELECT6_TIME64, []() {
-#ifdef COSMOS_I386
-			call_pselect<clues::timespec64>(SYS_pselect6_time64);
-#endif
+			}))
 		}, ENTRY_VERIFY_CB(PSelectSystemCall, {
 			VERIFY(verify_pselect_entry(sc));
 		}), EXIT_VERIFY_CB(PSelectSystemCall, {
 			VERIFY(verify_pselect_exit(sc));
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{7}, []() {
-				call_pselect32<clues::timespec64>(SyscallNr32::PSELECT6_TIME64);
-			})
-		}, "", {ABI::I386}
+		}),
 	},
-#endif
+	/* variant on I386 using 64-bit timespec */
+	TestSpec{SystemCallNr::PSELECT6_TIME64, Invokers{
+			I386_ONLY(([]() {
+				call_pselect<clues::timespec64>(SYS_pselect6_time64);
+			}))
+			I386_CROSS_ABI(([]() {
+				call_pselect32<clues::timespec64>(SyscallNr32::PSELECT6_TIME64);
+			}))
+		}, ENTRY_VERIFY_CB(PSelectSystemCall, {
+			VERIFY(verify_pselect_entry(sc));
+		}), EXIT_VERIFY_CB(PSelectSystemCall, {
+			VERIFY(verify_pselect_exit(sc));
+		}),
+	},
 #ifndef COSMOS_AARCH64
-	TestSpec{SystemCallNr::EPOLL_CREATE, []() {
-			::epoll_create(128);
+	TestSpec{SystemCallNr::EPOLL_CREATE, Invokers{
+			[]() {
+				::epoll_create(128);
+			},
+			I386_CROSS_ABI(([]() {
+				syscall32(SyscallNr32::EPOLL_CREATE, 128);
+			}))
 		}, ENTRY_VERIFY_CB(EPollCreateSystemCall, {
 			VERIFY(!sc.flags);
 			VERIFY(sc.size);
@@ -1233,15 +1276,16 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(EPollCreateSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{}, []() {
-				syscall32(SyscallNr32::EPOLL_CREATE, 128);
-			})
-		}
+		}),
 	},
 #endif
-	TestSpec{SystemCallNr::EPOLL_CREATE1, []() {
-			::epoll_create1(EPOLL_CLOEXEC);
+	TestSpec{SystemCallNr::EPOLL_CREATE1, Invokers{
+			[]() {
+				::epoll_create1(EPOLL_CLOEXEC);
+			},
+			I386_CROSS_ABI(([]() {
+				syscall32(SyscallNr32::EPOLL_CREATE1, EPOLL_CLOEXEC);
+			}))
 		}, ENTRY_VERIFY_CB(EPollCreateSystemCall, {
 			VERIFY(sc.flags);
 			VERIFY(!sc.size);
@@ -1249,18 +1293,23 @@ const auto TESTS = std::array{
 		}), EXIT_VERIFY_CB(EPollCreateSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}), IgnoreCalls{}, {
-			I386_CROSS_ABI(IgnoreCalls{}, []() {
-				syscall32(SyscallNr32::EPOLL_CREATE1, EPOLL_CLOEXEC);
-			})
-		}
+		}),
 	},
-	TestSpec{SystemCallNr::EPOLL_CTL, []() {
-			int efd = ::epoll_create(128);
-			struct epoll_event ev;
-			ev.events = EPOLLIN|EPOLLHUP;
-			ev.data.ptr = (void*)0x1234;
-			epoll_ctl(efd, EPOLL_CTL_ADD, 0, &ev);
+	TestSpec{SystemCallNr::EPOLL_CTL, Invokers{
+			[]() {
+				int efd = ::epoll_create(128);
+				struct epoll_event ev;
+				ev.events = EPOLLIN|EPOLLHUP;
+				ev.data.ptr = (void*)0x1234;
+				epoll_ctl(efd, EPOLL_CTL_ADD, 0, &ev);
+			},
+			I386_CROSS_ABI(([]() {
+				int efd = epoll_create(128);
+				auto ev = alloc_struct32<struct epoll_event>();
+				ev->events = EPOLLIN|EPOLLHUP;
+				ev->data.ptr = (void*)0x1234;
+				syscall32(SyscallNr32::EPOLL_CTL, efd, EPOLL_CTL_ADD, 0, ev);
+			}))
 		}, ENTRY_VERIFY_CB(EPollCtlSystemCall, {
 			VERIFY(sc.epoll_fd.fd() == FIRST_FD);
 			VERIFY(sc.op.operation() == clues::item::EPollOperation::ADD);
@@ -1271,54 +1320,42 @@ const auto TESTS = std::array{
 			VERIFY(ev.flags() == clues::item::EPollEvent::Flags{INPUT, HANGUP});
 		}), EXIT_VERIFY_CB(EPollCtlSystemCall, {
 			VERIFY(sc.hasResultValue());
-		}), IgnoreCalls{1}, {
-			I386_CROSS_ABI(IgnoreCalls{2}, []() {
-				int efd = epoll_create(128);
-				auto ev = alloc_struct32<struct epoll_event>();
-				ev->events = EPOLLIN|EPOLLHUP;
-				ev->data.ptr = (void*)0x1234;
-				syscall32(SyscallNr32::EPOLL_CTL, efd, EPOLL_CTL_ADD, 0, ev);
-			})
-		}
+		})
 	},
 #ifdef SYS_epoll_wait
-	TestSpec{SystemCallNr::EPOLL_WAIT, []() {
-			call_epoll_wait([](int efd) {
-				struct epoll_event ev[2];
-				epoll_wait(efd, ev, 2, 100);
-			});
-		}, ENTRY_VERIFY_CB(EPollWaitSystemCall, {
-			VERIFY(verify_epoll_wait_entry(sc));
-		}), EXIT_VERIFY_CB(EPollWaitSystemCall, {
-			VERIFY(verify_epoll_wait_exit(sc));
-			VERIFY(sc.timeout_ms.value() == 100);
-		}), IgnoreCalls{5}, {
-			I386_CROSS_ABI(IgnoreCalls{6}, []() {
+	TestSpec{SystemCallNr::EPOLL_WAIT, Invokers{
+			[]() {
+				call_epoll_wait([](int efd) {
+					struct epoll_event ev[2];
+					epoll_wait(efd, ev, 2, 100);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				call_epoll_wait([](int efd) {
 					auto evp = alloc_struct32<struct epoll_event[2]>();
 					auto &ev = *evp;
 					syscall32(SyscallNr32::EPOLL_WAIT, efd, ev, 2, 100);
 				});
-			})
-		}
-	},
-#endif
-	TestSpec{SystemCallNr::EPOLL_PWAIT, []() {
-			call_epoll_wait([](int efd) {
-				struct epoll_event ev[2];
-				sigset_t ss;
-				sigemptyset(&ss);
-				sigaddset(&ss, SIGTERM);
-				epoll_pwait(efd, ev, 2, 100, &ss);
-			});
-		}, ENTRY_VERIFY_CB(EPollPWaitSystemCall, {
+			}))
+		}, ENTRY_VERIFY_CB(EPollWaitSystemCall, {
 			VERIFY(verify_epoll_wait_entry(sc));
-		}), EXIT_VERIFY_CB(EPollPWaitSystemCall, {
+		}), EXIT_VERIFY_CB(EPollWaitSystemCall, {
 			VERIFY(verify_epoll_wait_exit(sc));
 			VERIFY(sc.timeout_ms.value() == 100);
-			VERIFY(sc.sigmask.sigset()->isSet(cosmos::signal::TERMINATE));
-		}), IgnoreCalls{5}, {
-			I386_CROSS_ABI(IgnoreCalls{7}, []() {
+		}),
+	},
+#endif
+	TestSpec{SystemCallNr::EPOLL_PWAIT, Invokers{
+			[]() {
+				call_epoll_wait([](int efd) {
+					struct epoll_event ev[2];
+					sigset_t ss;
+					sigemptyset(&ss);
+					sigaddset(&ss, SIGTERM);
+					epoll_pwait(efd, ev, 2, 100, &ss);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				call_epoll_wait([](int efd) {
 					auto evp = alloc_struct32<struct epoll_event[2]>();
 					auto &ev = *evp;
@@ -1327,30 +1364,29 @@ const auto TESTS = std::array{
 					sigaddset(ss, SIGTERM);
 					syscall32(SyscallNr32::EPOLL_PWAIT, efd, ev, 2, 100, ss, 8);
 				});
-			})
-		}
-	},
-	TestSpec{SystemCallNr::EPOLL_PWAIT2, []() {
-			call_epoll_wait([](int efd) {
-				struct epoll_event ev[2];
-				sigset_t ss;
-				sigemptyset(&ss);
-				sigaddset(&ss, SIGTERM);
-				struct timespec ts;
-				ts.tv_sec = 0;
-				ts.tv_nsec = 100000;
-				epoll_pwait2(efd, ev, 2, &ts, &ss);
-			});
-		}, ENTRY_VERIFY_CB(EPollPWait2SystemCall, {
+			}))
+		}, ENTRY_VERIFY_CB(EPollPWaitSystemCall, {
 			VERIFY(verify_epoll_wait_entry(sc));
-		}), EXIT_VERIFY_CB(EPollPWait2SystemCall, {
+		}), EXIT_VERIFY_CB(EPollPWaitSystemCall, {
 			VERIFY(verify_epoll_wait_exit(sc));
-			const auto &ts = *sc.timeout.spec();
-			VERIFY(ts.tv_sec == 0);
-			VERIFY(ts.tv_nsec == 100000);
+			VERIFY(sc.timeout_ms.value() == 100);
 			VERIFY(sc.sigmask.sigset()->isSet(cosmos::signal::TERMINATE));
-		}), IgnoreCalls{5}, {
-			I386_CROSS_ABI(IgnoreCalls{8}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::EPOLL_PWAIT2, Invokers{
+			[]() {
+				call_epoll_wait([](int efd) {
+					struct epoll_event ev[2];
+					sigset_t ss;
+					sigemptyset(&ss);
+					sigaddset(&ss, SIGTERM);
+					struct timespec ts;
+					ts.tv_sec = 0;
+					ts.tv_nsec = 100000;
+					epoll_pwait2(efd, ev, 2, &ts, &ss);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				call_epoll_wait([](int efd) {
 					auto evp = alloc_struct32<struct epoll_event[2]>();
 					auto &ev = *evp;
@@ -1363,77 +1399,86 @@ const auto TESTS = std::array{
 					sigaddset(ss, SIGTERM);
 					syscall32(SyscallNr32::EPOLL_PWAIT2, efd, ev, 2, ts, ss, 8);
 				});
-			})
-		}
+			}))
+		}, ENTRY_VERIFY_CB(EPollPWait2SystemCall, {
+			VERIFY(verify_epoll_wait_entry(sc));
+		}), EXIT_VERIFY_CB(EPollPWait2SystemCall, {
+			VERIFY(verify_epoll_wait_exit(sc));
+			const auto &ts = *sc.timeout.spec();
+			VERIFY(ts.tv_sec == 0);
+			VERIFY(ts.tv_nsec == 100000);
+			VERIFY(sc.sigmask.sigset()->isSet(cosmos::signal::TERMINATE));
+		}),
 	},
 #ifndef COSMOS_AARCH64
-	TestSpec{SystemCallNr::POLL, []() {
-			call_poll([](struct pollfd fds[2]) {
-				::poll(fds, 2, 100);
-			});
+	TestSpec{SystemCallNr::POLL, Invokers{
+			[]() {
+				call_poll([](struct pollfd fds[2]) {
+					::poll(fds, 2, 100);
+				});
+			},
+			I386_CROSS_ABI(([]() {
+				call_poll([](struct pollfd fds[2]) {
+					syscall32(SyscallNr32::POLL, fds, 2, 100);
+				}, true);
+			}))
 		}, ENTRY_VERIFY_CB(PollSystemCall, {
 			VERIFY(verify_poll_entry(sc));
 			VERIFY(sc.timeout_ms.value() == 100);
 		}), EXIT_VERIFY_CB(PollSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.events_ready.value() == 2);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{3}, []() {
-				call_poll([](struct pollfd fds[2]) {
-					syscall32(SyscallNr32::POLL, fds, 2, 100);
-				}, true);
-			})
-		}
+		}),
 	},
 #endif
-	TestSpec{SystemCallNr::PPOLL, []() {
-			call_ppoll([](struct pollfd *fds, sigset_t *ss) {
-				struct timespec ts;
-				ts.tv_sec = 0;
-				ts.tv_nsec = 100000;
-				::ppoll(fds, 2, &ts, ss);
-			});
-		}, ENTRY_VERIFY_CB(PPollSystemCall, {
-			VERIFY(verify_ppoll_entry(sc));
-		}), EXIT_VERIFY_CB(PPollSystemCall, {
-			VERIFY(sc.hasResultValue());
-			VERIFY(sc.events_ready.value() == 2);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
+	TestSpec{SystemCallNr::PPOLL, Invokers{
+			[]() {
+				call_ppoll([](struct pollfd *fds, sigset_t *ss) {
+					struct timespec ts;
+					ts.tv_sec = 0;
+					ts.tv_nsec = 100000;
+					::ppoll(fds, 2, &ts, ss);
+				});
+			},
+			I386_CROSS_ABI(([]() {
 				call_ppoll([](struct pollfd *fds, sigset_t *ss) {
 					auto ts = alloc_struct32<clues::timespec32>();
 					ts->tv_sec = 0;
 					ts->tv_nsec = 100000;
 					syscall32(SyscallNr32::PPOLL, fds, 2, ts, ss, 8);
 				}, true);
-			})
-		}
-	},
-	/* variant on I386 using 64-bit timespec */
-	TestSpec{SystemCallNr::PPOLL_TIME64, []() {
-#ifdef COSMOS_I386
-			call_ppoll([](struct pollfd *fds, sigset_t *ss) {
-				struct timespec ts;
-				ts.tv_sec = 0;
-				ts.tv_nsec = 100000;
-				syscall(SYS_ppoll_time64, fds, 2, &ts, ss, 8);
-			});
-#endif
+			}))
 		}, ENTRY_VERIFY_CB(PPollSystemCall, {
 			VERIFY(verify_ppoll_entry(sc));
 		}), EXIT_VERIFY_CB(PPollSystemCall, {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.events_ready.value() == 2);
-		}), IgnoreCalls{2}, {
-			I386_CROSS_ABI(IgnoreCalls{5}, []() {
+		}),
+	},
+	/* variant on I386 using 64-bit timespec */
+	TestSpec{SystemCallNr::PPOLL_TIME64, Invokers{
+			I386_ONLY(([]() {
+				call_ppoll([](struct pollfd *fds, sigset_t *ss) {
+					struct timespec ts;
+					ts.tv_sec = 0;
+					ts.tv_nsec = 100000;
+					syscall(SYS_ppoll_time64, fds, 2, &ts, ss, 8);
+				});
+			}))
+			I386_CROSS_ABI(([]() {
 				call_ppoll([](struct pollfd *fds, sigset_t *ss) {
 					auto ts = alloc_struct32<struct timespec>();
 					ts->tv_sec = 0;
 					ts->tv_nsec = 100000;
 					syscall32(SyscallNr32::PPOLL_TIME64, fds, 2, ts, ss, 8);
 				}, true);
-			})
-		}, "", {ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(PPollSystemCall, {
+			VERIFY(verify_ppoll_entry(sc));
+		}), EXIT_VERIFY_CB(PPollSystemCall, {
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.events_ready.value() == 2);
+		}),
 	},
 };
 
