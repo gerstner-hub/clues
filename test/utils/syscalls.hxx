@@ -57,46 +57,48 @@ enum class IgnoreCalls : size_t {
 using TraceVerifyCB = std::function<bool (Tracee &, const SystemCall &)>;
 using SyscallInvoker = std::function<void (void)>;
 
+/// A system call invocation config.
 /*
- * for cross-ABI tracing tests like 32-bit emulation on x86-64, this specifies
- * the extra ingredients:
- * - the cross-target ABI
- * - the ABI specific system call invoker
- * - the ignore call counter
- * the rest of the TestSpec will stay the same.
+ * A TestSpec will typically have at least one config for the default ABI. For
+ * cross-ABI tracing e.g. I386 on X86_64 an additional entry will be created.
  */
-struct ExtraABI {
-	clues::ABI abi;
-	IgnoreCalls ignore_calls = IgnoreCalls::NONE;
+struct InvokerConfig {
 	SyscallInvoker invoker;
+	IgnoreCalls ignore_calls = IgnoreCalls::AUTO;
+	clues::ABI abi = clues::get_default_abi();
+
+	/*
+	 * this templated constructor enables implicit initialization of
+	 * InvokerConfigs vector with lambdas.
+	 **/
+	template <typename F>
+	InvokerConfig(F&& _invoker, IgnoreCalls _ignore = IgnoreCalls::AUTO, clues::ABI _abi = clues::get_default_abi()) :
+		invoker{std::forward<F>(_invoker)},
+		ignore_calls{_ignore},
+		abi{_abi} {
+	}
+
+	/*
+	 * alternative order of args to support I386_CROSS_ABI optional
+	 * IgnoreCalls
+	 */
+	template <typename F>
+	InvokerConfig(F&& _invoker, clues::ABI _abi, IgnoreCalls _ignore = IgnoreCalls::AUTO) :
+		invoker{std::forward<F>(_invoker)},
+		ignore_calls{_ignore},
+		abi{_abi} {
+	}
 };
+
+using Invokers = std::vector<InvokerConfig>;
 
 struct TestSpec {
 	clues::SystemCallNr nr;
-	SyscallInvoker invoker;
+	Invokers invokers;
 	TraceVerifyCB enter_verify;
 	TraceVerifyCB exit_verify;
-	IgnoreCalls ignore_calls = IgnoreCalls::NONE;
-	std::vector<ExtraABI> extra_abi_tests = {};
-	// a label to differentiate different test variant of the same system
-	// call, can be empty
+	/// a label to differentiate variants of the same system call, can be empty
 	std::string_view variant = {};
-	// if empty then the test is for all ABIs, otherwise only for the
-	// contained ABIs.
-	std::vector<clues::ABI> abis = {};
-
-	bool isSupportedABI() const {
-		if (abis.empty()) {
-			return true;
-		}
-
-		for (const auto abi: abis) {
-			if (abi == clues::get_default_abi())
-				return true;
-		}
-
-		return false;
-	}
 };
 
 /// An entry read from /proc/<pid>/maps
@@ -550,27 +552,18 @@ void SyscallTest<TEST_ARRAY>::runTests() {
 	}
 
 	for (const auto &spec: m_tests) {
-		if (spec.isSupportedABI()) {
-			runTrace(spec.nr, spec.invoker,
-					spec.enter_verify,
-					spec.exit_verify,
-					spec.ignore_calls,
-					clues::ABI::UNKNOWN,
-					spec.variant);
-		}
-
 		/*
 		 * extra ABIs can also be supported if the system call is not
 		 * otherwise not natively supported on this ABI, e.g.
 		 * fcntl64() is used in 32-bit emulation for I386 only, when
 		 * running a x86_64 tracer.
 		 */
-		for (const auto &extra_abi: spec.extra_abi_tests) {
-			runTrace(spec.nr, extra_abi.invoker,
+		for (const auto &cfg: spec.invokers) {
+			runTrace(spec.nr, cfg.invoker,
 				spec.enter_verify,
 				spec.exit_verify,
-				extra_abi.ignore_calls,
-				extra_abi.abi,
+				cfg.ignore_calls,
+				cfg.abi,
 				spec.variant);
 		}
 	}
@@ -594,7 +587,7 @@ void SyscallTest<TEST_ARRAY>::runTrace(
 	}
 
 	std::vector<std::string_view> extra_labels;
-	if (abi != clues::ABI::UNKNOWN) {
+	if (abi != clues::ABI::UNKNOWN && abi != clues::get_default_abi()) {
 		extra_labels.push_back(clues::get_abi_label(abi));
 	}
 	if (!variant.empty()) {
@@ -617,7 +610,7 @@ void SyscallTest<TEST_ARRAY>::runTrace(
 		extra_label += "]";
 	}
 
-	START_TEST(cosmos::sprintf("testing system call %s%s",
+	START_TEST(cosmos::sprintf("testing system call '%s'%s",
 				&name[0],
 				extra_label.c_str()
 	));

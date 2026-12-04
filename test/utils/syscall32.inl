@@ -163,17 +163,41 @@ T alloc_abi(size_t bytes) {
 
 #endif // COSMOS_X86_64
 
+/*
+ * a system call invocation only done on I386 native environments.
+ */
+#ifdef COSMOS_I386
+#	define I386_ONLY(INVOKER, ...) InvokerConfig{ \
+		INVOKER, \
+		clues::ABI::I386 \
+		__VA_OPT__(,) __VA_ARGS__ \
+	},
+#else
+#	define I386_ONLY(...)
+#endif
+
+
 #ifdef TEST_I386_EMU
-#	define I386_CROSS_ABI(IGNORE_COUNT, ...) ExtraABI{ \
-		clues::ABI::I386, \
-		IGNORE_COUNT, \
-		__VA_ARGS__ \
-	}
+
+/*
+ * to keep the order of arguments the same as in the InvokerConfig constructor
+ * we need to place the INVOKER callback body first, which means we cannot
+ * using __VAR_ARGS__ to consume any commans in the body.
+ * as a result callers of this macro need to surround the `INVOKER` argument
+ * in parantheses.
+ *
+ * We still use __VA_ARGS__ to support an optional ignore count
+ */
+#	define I386_CROSS_ABI(INVOKER, ...) InvokerConfig{ \
+		INVOKER, \
+		clues::ABI::I386 \
+		__VA_OPT__(,) __VA_ARGS__ \
+	},
 
 using SyscallNr32 = clues::SystemCallNrI386;
 
 #else
-#	define I386_CROSS_ABI(IGNORE_COUNT, ...)
+#	define I386_CROSS_ABI(...)
 template <typename T>
 T* alloc_struct_abi() {
 	return new T;
