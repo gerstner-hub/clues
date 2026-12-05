@@ -18,9 +18,15 @@ bool check_uname(const cosmos::Uname &uts) {
 }
 
 const auto TESTS = std::array{
-	TestSpec{SystemCallNr::GETRANDOM, []() {
-			uint8_t buf[16];
-			syscall(SYS_getrandom, buf, 16, GRND_NONBLOCK);
+	TestSpec{SystemCallNr::GETRANDOM, Invokers{
+			[]() {
+				uint8_t buf[16];
+				syscall(SYS_getrandom, buf, 16, GRND_NONBLOCK);
+			},
+			I386_CROSS_ABI(([]() {
+				const auto *buffer = alloc32<uint8_t*>(16);
+				syscall32(SyscallNr32::GETRANDOM, buffer, 16, GRND_NONBLOCK);
+			}))
 		}, ENTRY_VERIFY_CB(GetRandomSystemCall, {
 			VERIFY(sc.count.value() == 16);
 			VERIFY(sc.flags.flags() == cosmos::GetRandomFlags{cosmos::GetRandomFlag::NONBLOCK});
@@ -32,34 +38,17 @@ const auto TESTS = std::array{
 			} else {
 				VERIFY(sc.error()->errorCode() == cosmos::Errno::AGAIN);
 			}
-		}), IgnoreCalls{0}, {
-			I386_CROSS_ABI(IgnoreCalls{1}, []() {
-				const auto *buffer = alloc32<uint8_t*>(16);
-				syscall32(SyscallNr32::GETRANDOM, buffer, 16, GRND_NONBLOCK);
-			})
-		}
-	}, TestSpec{SystemCallNr::UNAME, []() {
-			struct utsname uts;
-			uname(&uts);
-		}, ENTRY_VERIFY_CB(UnameSystemCall, {
-			// only output parameters
-			(void)sc;
-		}), EXIT_VERIFY_CB(UnameSystemCall, {
-			VERIFY(sc.hasResultValue());
-			VERIFY(sc.utsname.uname());
-			VERIFY(check_uname(*sc.utsname.uname()));
-		}), IgnoreCalls{0}, {
-			I386_CROSS_ABI(IgnoreCalls{1}, []() {
+		})
+	},
+	TestSpec{SystemCallNr::UNAME, Invokers{
+			[]() {
+				struct utsname uts;
+				uname(&uts);
+			},
+			I386_CROSS_ABI(([]() {
 				auto uts = alloc_struct32<struct utsname>();
 				syscall32(SyscallNr32::UNAME, uts);
-			})
-		}
-	}, TestSpec{SystemCallNr::OLDUNAME, []() {
-#ifdef COSMOS_I386
-			/* use the current utsname struct, it is big enough */
-			struct utsname uts;
-			syscall(SYS_olduname, &uts);
-#endif
+			}))
 		}, ENTRY_VERIFY_CB(UnameSystemCall, {
 			// only output parameters
 			(void)sc;
@@ -67,21 +56,19 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
 			VERIFY(check_uname(*sc.utsname.uname()));
-		}), IgnoreCalls{0}, {
-			I386_CROSS_ABI(IgnoreCalls{1}, []() {
+		}),
+	},
+	TestSpec{SystemCallNr::OLDUNAME, Invokers{
+			I386_ONLY(([]() {
+				/* use the current utsname struct, it is big enough */
+				struct utsname uts;
+				syscall(SYS_olduname, &uts);
+			}))
+			I386_CROSS_ABI(([]() {
 				/* use the current utsname struct, it is big enough */
 				auto uts = alloc_struct32<struct utsname>();
 				syscall32(SyscallNr32::OLDUNAME, uts);
-			})
-		},
-		"",
-		{clues::ABI::I386}
-	}, TestSpec{SystemCallNr::OLDOLDUNAME, []() {
-#ifdef COSMOS_I386
-			/* use the current utsname struct, it is big enough */
-			struct utsname uts;
-			syscall(SYS_oldolduname, &uts);
-#endif
+			}))
 		}, ENTRY_VERIFY_CB(UnameSystemCall, {
 			// only output parameters
 			(void)sc;
@@ -89,15 +76,27 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
 			VERIFY(check_uname(*sc.utsname.uname()));
-		}), IgnoreCalls{0}, {
-			I386_CROSS_ABI(IgnoreCalls{1}, []() {
+		})
+	},
+	TestSpec{SystemCallNr::OLDOLDUNAME, Invokers{
+			I386_ONLY(([]() {
+				/* use the current utsname struct, it is big enough */
+				struct utsname uts;
+				syscall(SYS_oldolduname, &uts);
+			}))
+			I386_CROSS_ABI(([]() {
 				/* use the current utsname struct, it is big enough */
 				auto uts = alloc_struct32<struct utsname>();
 				syscall32(SyscallNr32::OLDOLDUNAME, uts);
-			})
-		},
-		"",
-		{clues::ABI::I386}
+			}))
+		}, ENTRY_VERIFY_CB(UnameSystemCall, {
+			// only output parameters
+			(void)sc;
+		}), EXIT_VERIFY_CB(UnameSystemCall, {
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.utsname.uname());
+			VERIFY(check_uname(*sc.utsname.uname()));
+		})
 	},
 };
 
