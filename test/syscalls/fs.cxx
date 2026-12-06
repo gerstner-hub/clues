@@ -726,6 +726,7 @@ const auto TESTS = std::array{
 			VERIFY(st.nameLen() >= 255);
 		}),
 	},
+#ifdef COSMOS_X86
 	TestSpec{SystemCallNr::FSTATFS64, Invokers{
 			I386_ONLY(([]() {
 				struct statfs st;
@@ -775,6 +776,7 @@ const auto TESTS = std::array{
 			VERIFY(st.nameLen() >= 255);
 		}),
 	},
+#endif
 	TestSpec{SystemCallNr::DUP, Invokers{
 			[]() {
 				if (dup(0) < 0) {

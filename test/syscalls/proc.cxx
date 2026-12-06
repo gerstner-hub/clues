@@ -229,6 +229,7 @@ const auto TESTS = std::array{
 			(void)sc;
 		})
 	},
+#ifdef CLUES_HAVE_FORK
 	TestSpec{SystemCallNr::FORK, Invokers{
 			[]() {
 				/* the fork() wrapper may invoke SYS_clone instead */
@@ -252,6 +253,7 @@ const auto TESTS = std::array{
 			VERIFY(sc.hasResultValue());
 		})
 	},
+#endif
 	TestSpec{SystemCallNr::GETUID, Invokers{
 			[]() {
 				syscall(SYS_getuid);
