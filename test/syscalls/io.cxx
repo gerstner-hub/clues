@@ -121,7 +121,7 @@ void call_pselect32(const SyscallNr32 nr = SyscallNr32::PSELECT6) {
 }
 #endif
 
-bool verify_select_base_entry(const clues::SelectSystemCallBase &sc) {
+void verify_select_base_entry(const clues::SelectSystemCallBase &sc) {
 	VERIFY(sc.nfds.value() == 1024);
 	VERIFY(sc.readfds.requestSet().has_value());
 	VERIFY(!sc.readfds.eventSet().has_value());
@@ -137,21 +137,19 @@ bool verify_select_base_entry(const clues::SelectSystemCallBase &sc) {
 	VERIFY(!writeset.isSet(SECOND_FD));
 	VERIFY(!writeset.isSet(FIRST_FD));
 	VERIFY(writeset.isSet(cosmos::FileNum{1023}));
-	return true;
 }
 
-bool verify_select_entry(const clues::SelectSystemCall &sc, bool is_old_select=false) {
-	VERIFY(verify_select_base_entry(sc));
+void verify_select_entry(const clues::SelectSystemCall &sc, bool is_old_select=false) {
+	verify_select_base_entry(sc);
 	VERIFY(sc.old_args.has_value() == is_old_select);
 	VERIFY(sc.timeout.val().has_value());
 	VERIFY(!sc.timeout.remaining().has_value());
 	const auto &tv = *sc.timeout.val();
 	VERIFY(tv.tv_sec == 50);
 	VERIFY(tv.tv_usec == 100);
-	return true;
 }
 
-bool verify_select_base_exit(const clues::SelectSystemCallBase &sc) {
+void verify_select_base_exit(const clues::SelectSystemCallBase &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.readfds.requestSet().has_value());
 	VERIFY(sc.readfds.eventSet().has_value());
@@ -167,20 +165,18 @@ bool verify_select_base_exit(const clues::SelectSystemCallBase &sc) {
 	VERIFY(!writeset.isSet(SECOND_FD));
 	VERIFY(!writeset.isSet(FIRST_FD));
 	VERIFY(writeset.isSet(cosmos::FileNum{1023}));
-	return true;
 }
 
-bool verify_select_exit(const clues::SelectSystemCall &sc, bool is_old_select=false) {
-	VERIFY(verify_select_base_exit(sc));
+void verify_select_exit(const clues::SelectSystemCall &sc, bool is_old_select=false) {
+	verify_select_base_exit(sc);
 	VERIFY(sc.old_args.has_value() == is_old_select);
 
 	VERIFY(sc.timeout.val().has_value());
 	VERIFY(sc.timeout.remaining().has_value());
-	return true;
 }
 
-bool verify_pselect_entry(const clues::PSelectSystemCall &sc) {
-	VERIFY(verify_select_base_entry(sc));
+void verify_pselect_entry(const clues::PSelectSystemCall &sc) {
+	verify_select_base_entry(sc);
 	VERIFY(sc.timeout.spec().has_value());
 	VERIFY(!sc.timeout.remaining().has_value());
 	const auto &ts = *sc.timeout.spec();
@@ -191,14 +187,12 @@ bool verify_pselect_entry(const clues::PSelectSystemCall &sc) {
 	VERIFY(set.isSet(cosmos::signal::INTERRUPT));
 	VERIFY(set.isSet(cosmos::signal::QUIT));
 	VERIFY(!set.isSet(cosmos::signal::SEGV));
-	return true;
 }
 
-bool verify_pselect_exit(const clues::PSelectSystemCall &sc) {
-	VERIFY(verify_select_base_exit(sc));
+void verify_pselect_exit(const clues::PSelectSystemCall &sc) {
+	verify_select_base_exit(sc);
 	VERIFY(sc.timeout.spec().has_value());
 	VERIFY(sc.timeout.remaining().has_value());
-	return true;
 }
 
 void call_epoll_wait(std::function<void (int)> wait) {
@@ -219,13 +213,12 @@ void call_epoll_wait(std::function<void (int)> wait) {
 	wait(efd);
 }
 
-bool verify_epoll_wait_entry(const clues::EPollWaitSystemCallBase &sc) {
+void verify_epoll_wait_entry(const clues::EPollWaitSystemCallBase &sc) {
 	VERIFY(sc.epoll_fd.fd() == FIRST_FD);
 	VERIFY(sc.max_events.value() == 2);
-	return true;
 }
 
-bool verify_epoll_wait_exit(const clues::EPollWaitSystemCallBase &sc) {
+void verify_epoll_wait_exit(const clues::EPollWaitSystemCallBase &sc) {
 	VERIFY(sc.hasResultValue());
 	VERIFY(sc.events_ready.value() == 2);
 	const auto &events = sc.events.events();
@@ -236,7 +229,6 @@ bool verify_epoll_wait_exit(const clues::EPollWaitSystemCallBase &sc) {
 	VERIFY(events[0].dataAsFD() == SECOND_FD);
 	VERIFY(events[1].flags() == Flags{OUTPUT});
 	VERIFY(events[1].dataAsFD() == THIRD_FD);
-	return true;
 }
 
 void call_poll(std::function<void (struct pollfd *fds)> poll_cb, const bool mem32 = false) {
@@ -261,7 +253,7 @@ void call_poll(std::function<void (struct pollfd *fds)> poll_cb, const bool mem3
 	poll_cb(fds);
 }
 
-bool verify_poll_entry(const clues::PollSystemCallBase &sc) {
+void verify_poll_entry(const clues::PollSystemCallBase &sc) {
 	VERIFY(sc.nfds.value() == 2);
 	VERIFY(sc.fds.fds().size() == 2);
 	const auto &fds = sc.fds.fds();
@@ -273,7 +265,6 @@ bool verify_poll_entry(const clues::PollSystemCallBase &sc) {
 	using Events = clues::item::PollFDs::Events;
 	VERIFY(fd0.reqEvents() == Events{IN, RDHUP});
 	VERIFY(fd1.reqEvents() == Events{OUT, HUP});
-	return true;
 }
 
 void call_ppoll(std::function<void (struct pollfd *fds, sigset_t *ss)> ppoll_cb,
@@ -295,8 +286,8 @@ void call_ppoll(std::function<void (struct pollfd *fds, sigset_t *ss)> ppoll_cb,
 	}, mem32);
 }
 
-bool verify_ppoll_entry(const clues::PPollSystemCall &sc) {
-	VERIFY(verify_poll_entry(sc));
+void verify_ppoll_entry(const clues::PPollSystemCall &sc) {
+	verify_poll_entry(sc);
 	const auto &ts = *sc.timeout.spec();
 	VERIFY(ts.tv_sec == 0);
 	VERIFY(ts.tv_nsec == 100000);
@@ -305,12 +296,10 @@ bool verify_ppoll_entry(const clues::PPollSystemCall &sc) {
 	VERIFY(set.isSet(cosmos::signal::USR1));
 	VERIFY(set.isSet(cosmos::signal::TERMINATE));
 	VERIFY(!set.isSet(cosmos::signal::SEGV));
-	return true;
 }
 
-const auto TESTS = std::array{
-
-	TestSpec{SystemCallNr::IOCTL, Invokers{
+const std::vector<TestSpecPtr> TESTS{
+	make_spec<clues::IoCtlSystemCall>(SystemCallNr::IOCTL, Invokers{
 			[]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY);
 				int attr;
@@ -325,14 +314,14 @@ const auto TESTS = std::array{
 				constexpr int32_t flags = FS_IOC_GETFLAGS;
 				syscall32(SyscallNr32::IOCTL, fd, flags, attr);
 			}))
-		}, ENTRY_VERIFY_CB(IoCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == cosmos::FileNum{FIRST_FD});
 			VERIFY(sc.request.value() == FS_IOC_GETFLAGS);
-		}), EXIT_VERIFY_CB(IoCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
-		}),
-	},
-	TestSpec{SystemCallNr::READ, Invokers{
+		})
+	),
+	make_spec<clues::ReadSystemCall>(SystemCallNr::READ, Invokers{
 			[]() {
 				int fd = open("/etc/fstab", O_RDONLY);
 				char buffer[1024];
@@ -347,17 +336,17 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::READ, fd, buffer, 1024) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(ReadSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.count.value() == 1024);
-		}), EXIT_VERIFY_CB(ReadSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.buf.availableBytes() > 0);
 			VERIFY(sc.buf.data().size() <= sc.buf.availableBytes());
 			VERIFY(sc.read.value() == sc.buf.availableBytes());
-		}),
-	},
-	TestSpec{SystemCallNr::READ, Invokers{
+		})
+	),
+	make_spec<clues::ReadSystemCall>(SystemCallNr::READ, Invokers{
 			[]() {
 				int pipes[2];
 				if (pipe2(pipes, O_NONBLOCK) < 0) {
@@ -376,17 +365,17 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::READ, pipes[0], buffer, 1024) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(ReadSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.count.value() == 1024);
-		}), EXIT_VERIFY_CB(ReadSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasErrorCode());
 			VERIFY(sc.buf.availableBytes() == 0);
 			VERIFY(sc.buf.data().empty());
 		}),
 		"failed read"
-	},
-	TestSpec{SystemCallNr::READV, Invokers{
+	),
+	make_spec<clues::ReadVSystemCall>(SystemCallNr::READV, Invokers{
 			[]() {
 				int pipes[2];
 				if (pipe2(pipes, 0) < 0) {
@@ -430,7 +419,7 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::READV, pipes[0], vec, 2) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(ReadVSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -441,7 +430,7 @@ const auto TESTS = std::array{
 			VERIFY(buffers[1].len == 200);
 			VERIFY(buffers[1].filled == 0);
 			VERIFY(sc.iov_count.value() == NUM_VECS);
-		}), EXIT_VERIFY_CB(ReadVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -452,9 +441,9 @@ const auto TESTS = std::array{
 			VERIFY(sc.read.value() == 4);
 			const std::string_view data{(const char*)buffers[0].data.data(), buffers[0].data.size()};
 			VERIFY(data == "test");
-		}),
-	},
-	TestSpec{SystemCallNr::READV, Invokers{
+		})
+	),
+	make_spec<clues::ReadVSystemCall>(SystemCallNr::READV, Invokers{
 			[]() {
 				int pipes[2];
 				if (pipe2(pipes, O_NONBLOCK) < 0) {
@@ -488,7 +477,7 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::READV, pipes[0], vec, 2) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(ReadVSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -499,7 +488,7 @@ const auto TESTS = std::array{
 			VERIFY(buffers[1].len == 200);
 			VERIFY(buffers[1].filled == 0);
 			VERIFY(sc.iov_count.value() == NUM_VECS);
-		}), EXIT_VERIFY_CB(ReadVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasErrorCode());
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -510,8 +499,8 @@ const auto TESTS = std::array{
 			VERIFY(sc.read.value() == 0);
 		}),
 		"failed read"
-	},
-	TestSpec{SystemCallNr::PREADV, Invokers{
+	),
+	make_spec<clues::PReadVSystemCall>(SystemCallNr::PREADV, Invokers{
 			[]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 
@@ -553,7 +542,7 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::PREADV, fd, vec, 2, 5, 0) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(PReadVSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -565,7 +554,7 @@ const auto TESTS = std::array{
 			VERIFY(buffers[1].filled == 0);
 			VERIFY(sc.iov_count.value() == NUM_VECS);
 			VERIFY(sc.offset.value() == 5);
-		}), EXIT_VERIFY_CB(PReadVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -574,9 +563,9 @@ const auto TESTS = std::array{
 			VERIFY(buffers[0].filled == 10);
 			VERIFY(buffers[1].filled == 20);
 			VERIFY(sc.read.value() == 30);
-		}),
-	},
-	TestSpec{SystemCallNr::PREADV, Invokers{
+		})
+	),
+	make_spec<clues::PReadVSystemCall>(SystemCallNr::PREADV, Invokers{
 			[]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 
@@ -602,14 +591,14 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::PREADV, fd, vec, 1, 2, 1) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(PReadVSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.offset.value() == LARGE_OFFSET64);
-		}), EXIT_VERIFY_CB(PReadVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			(void)sc;
 		}),
 		"64-bit offset"
-	},
-	TestSpec{SystemCallNr::PREADV2, Invokers{
+	),
+	make_spec<clues::PReadV2SystemCall>(SystemCallNr::PREADV2, Invokers{
 			[]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 
@@ -651,7 +640,7 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::PREADV2, fd, vec, 2, 5, 0, RWF_HIPRI) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(PReadV2SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -664,7 +653,7 @@ const auto TESTS = std::array{
 			VERIFY(sc.iov_count.value() == NUM_VECS);
 			VERIFY(sc.offset.value() == 5);
 			VERIFY(sc.flags.flags() == cosmos::StreamIO::ReadWriteFlag::HIGH_PRIO);
-		}), EXIT_VERIFY_CB(PReadV2SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -673,9 +662,9 @@ const auto TESTS = std::array{
 			VERIFY(buffers[0].filled == 10);
 			VERIFY(buffers[1].filled == 20);
 			VERIFY(sc.read.value() == 30);
-		}),
-	},
-	TestSpec{SystemCallNr::WRITE, Invokers{
+		})
+	),
+	make_spec<clues::WriteSystemCall>(SystemCallNr::WRITE, Invokers{
 			[]() {
 				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
 				const char buffer[] = "abcdefgh";
@@ -688,7 +677,7 @@ const auto TESTS = std::array{
 				auto buffer = alloc_str32("abcdefgh");
 				syscall32(SyscallNr32::WRITE, fd, buffer, strlen(buffer) + 1);
 			}))
-		}, ENTRY_VERIFY_CB(WriteSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.buf.data().size() == 9);
 			std::string s;
@@ -700,13 +689,13 @@ const auto TESTS = std::array{
 			VERIFY(s == "abcdefgh");
 			VERIFY(sc.count.value() == 9);
 			VERIFY(sc.buf.availableBytes() == 9);
-		}), EXIT_VERIFY_CB(WriteSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			// partial writes should not occur here
 			VERIFY(sc.written.value() == 9);
-		}),
-	},
-	TestSpec{SystemCallNr::WRITEV, Invokers{
+		})
+	),
+	make_spec<clues::WriteVSystemCall>(SystemCallNr::WRITEV, Invokers{
 			[]() {
 				int pipes[2];
 				if (pipe2(pipes, 0) < 0) {
@@ -742,7 +731,7 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::WRITEV, pipes[1], vec, 2) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(WriteVSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == SECOND_FD);
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -757,12 +746,12 @@ const auto TESTS = std::array{
 			const std::string_view data2{(const char*)buffers[1].data.data(), buffers[1].data.size()};
 			VERIFY(data1 == "test1");
 			VERIFY(data2 == "test20");
-		}), EXIT_VERIFY_CB(WriteVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.written.value() == 11);
-		}),
-	},
-	TestSpec{SystemCallNr::PWRITEV, Invokers{
+		})
+	),
+	make_spec<clues::PWriteVSystemCall>(SystemCallNr::PWRITEV, Invokers{
 			[]() {
 				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
 				if (fd < 0)
@@ -795,7 +784,7 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::PWRITEV, fd, vec, 2, 15, 0) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(PWriteVSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -807,12 +796,12 @@ const auto TESTS = std::array{
 			VERIFY(buffers[1].filled == 6);
 			VERIFY(sc.iov_count.value() == NUM_VECS);
 			VERIFY(sc.offset.value() == 15);
-		}), EXIT_VERIFY_CB(PWriteVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.written.value() == 11);
-		}),
-	},
-	TestSpec{SystemCallNr::PWRITEV, Invokers{
+		})
+	),
+	make_spec<clues::PWriteVSystemCall>(SystemCallNr::PWRITEV, Invokers{
 			[]() {
 				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
 				if (fd < 0)
@@ -839,14 +828,14 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::PWRITEV, fd, vec, 1, 2, 1) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(PWriteVSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.offset.value() == LARGE_OFFSET64);
-		}), EXIT_VERIFY_CB(PWriteVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			(void)sc;
 		}),
 		"64-bit offset"
-	},
-	TestSpec{SystemCallNr::PWRITEV2, Invokers{
+	),
+	make_spec<clues::PWriteV2SystemCall>(SystemCallNr::PWRITEV2, Invokers{
 			[]() {
 				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
 				if (fd < 0)
@@ -878,7 +867,7 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::PWRITEV2, fd, vec, 2, 15, 0, RWF_HIPRI) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(PWriteV2SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			constexpr auto NUM_VECS = 2;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.iov.count() == NUM_VECS);
@@ -891,12 +880,12 @@ const auto TESTS = std::array{
 			VERIFY(sc.iov_count.value() == NUM_VECS);
 			VERIFY(sc.offset.value() == 15);
 			VERIFY(sc.flags.flags() == cosmos::StreamIO::ReadWriteFlag::HIGH_PRIO);
-		}), EXIT_VERIFY_CB(PWriteVSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.written.value() == 11);
-		}),
-	},
-	TestSpec{SystemCallNr::PREAD64, Invokers{
+		})
+	),
+	make_spec<clues::PRead64SystemCall>(SystemCallNr::PREAD64, Invokers{
 			[]() {
 				int fd = open("/etc/fstab", O_RDONLY);
 				char buffer[1024];
@@ -911,18 +900,18 @@ const auto TESTS = std::array{
 				if (syscall32(SyscallNr32::PREAD64, fd, buffer, 1024, 100) < 0) {
 				}
 			}))
-		}, ENTRY_VERIFY_CB(PRead64SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.count.value() == 1024);
 			VERIFY(sc.offset.value() == 100);
-		}), EXIT_VERIFY_CB(PRead64SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.buf.availableBytes() > 0);
 			VERIFY(sc.buf.data().size() <= sc.buf.availableBytes());
 			VERIFY(sc.read.value() == sc.buf.availableBytes());
-		}),
-	},
-	TestSpec{SystemCallNr::PWRITE64, Invokers{
+		})
+	),
+	make_spec<clues::PWrite64SystemCall>(SystemCallNr::PWRITE64, Invokers{
 			[]() {
 				int fd = open("/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0600);
 				const char buffer[] = "abcdefgh";
@@ -939,7 +928,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::WRITE, fd, buffer, strlen(buffer) + 1);
 				syscall32(SyscallNr32::PWRITE64, fd, buffer, strlen(buffer) + 1, (strlen(buffer) + 1) / 2);
 			}))
-		}, ENTRY_VERIFY_CB(PWrite64SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.buf.data().size() == 9);
 			std::string s;
@@ -952,13 +941,13 @@ const auto TESTS = std::array{
 			VERIFY(sc.count.value() == 9);
 			VERIFY(sc.buf.availableBytes() == 9);
 			VERIFY(sc.offset.value() == (off_t)sc.count.value() / 2);
-		}), EXIT_VERIFY_CB(PWrite64SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			// partial writes should not occur here
 			VERIFY(sc.written.value() == 9);
-		}),
-	},
-	TestSpec{SystemCallNr::LSEEK, Invokers{
+		})
+	),
+	make_spec<clues::LSeekSystemCall>(SystemCallNr::LSEEK, Invokers{
 			[]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 
@@ -979,16 +968,16 @@ const auto TESTS = std::array{
 
 				syscall32(SyscallNr32::LSEEK, fd, -10L, SEEK_END);
 			}))
-		}, ENTRY_VERIFY_CB(LSeekSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.offset.value() == -10);
 			VERIFY(sc.whence.type() == cosmos::StreamIO::SeekType::END);
-		}), EXIT_VERIFY_CB(LSeekSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_offset.value() == 22);
-		}),
-	},
-	TestSpec{SystemCallNr::LLSEEK, Invokers{
+		})
+	),
+	make_spec<clues::LLSeekSystemCall>(SystemCallNr::LLSEEK, Invokers{
 			I386_ONLY(([]() {
 				int fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0600);
 
@@ -1012,16 +1001,16 @@ const auto TESTS = std::array{
 
 				syscall32(SyscallNr32::LLSEEK, fd, 1, 2, new_off, SEEK_SET);
 			}))
-		}, ENTRY_VERIFY_CB(LLSeekSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.offset.value() == LARGE_OFFSET64);
 			VERIFY(sc.whence.type() == cosmos::StreamIO::SeekType::SET);
-		}), EXIT_VERIFY_CB(LLSeekSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
-		}),
-	},
+		})
+	),
 #ifdef CLUES_HAVE_PIPE1
-	TestSpec{SystemCallNr::PIPE, Invokers{
+	make_spec<clues::PipeSystemCall>(SystemCallNr::PIPE, Invokers{
 			InvokerConfig{[]() {
 				int pipes[2];
 				TWICE({
@@ -1038,17 +1027,17 @@ const auto TESTS = std::array{
 					close(pipes[1]);
 				});
 				}), IgnoreCalls{4})
-		}, ENTRY_VERIFY_CB(PipeSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.ends.readEnd() == cosmos::FileNum::INVALID);
 			VERIFY(sc.ends.writeEnd() == cosmos::FileNum::INVALID);
-		}), EXIT_VERIFY_CB(PipeSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.ends.readEnd() == FIRST_FD);
 			VERIFY(sc.ends.writeEnd() == SECOND_FD);
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::PIPE2, Invokers{
+	make_spec<clues::Pipe2SystemCall>(SystemCallNr::PIPE2, Invokers{
 			InvokerConfig{[]() {
 				int pipes[2];
 				TWICE({
@@ -1066,20 +1055,20 @@ const auto TESTS = std::array{
 					close(pipes[1]);
 				});
 				}), IgnoreCalls{4})
-		}, ENTRY_VERIFY_CB(Pipe2SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.ends.readEnd() == cosmos::FileNum::INVALID);
 			VERIFY(sc.ends.writeEnd() == cosmos::FileNum::INVALID);
 			const auto flags = sc.flags.flags();
 			using enum clues::item::PipeFlags::Flag;
 			VERIFY(flags == clues::item::PipeFlags::Flags{CLOEXEC, NONBLOCK});
-		}), EXIT_VERIFY_CB(Pipe2SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.ends.readEnd() == FIRST_FD);
 			VERIFY(sc.ends.writeEnd() == SECOND_FD);
-		}),
-	},
+		})
+	),
 #ifdef SYS_eventfd
-	TestSpec{SystemCallNr::EVENTFD, Invokers{
+	make_spec<clues::EventFDSystemCall>(SystemCallNr::EVENTFD, Invokers{
 			[]() {
 				int fd = syscall(SYS_eventfd, 14);
 				close(fd);
@@ -1088,15 +1077,15 @@ const auto TESTS = std::array{
 				int fd = syscall32(SyscallNr32::EVENTFD, 14);
 				close(fd);
 			}))
-		}, ENTRY_VERIFY_CB(EventFDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.initval.value() == 14);
-		}), EXIT_VERIFY_CB(EventFDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::EVENTFD2, Invokers{
+	make_spec<clues::EventFD2SystemCall>(SystemCallNr::EVENTFD2, Invokers{
 			[]() {
 				int fd = eventfd(14, EFD_CLOEXEC);
 				close(fd);
@@ -1105,28 +1094,28 @@ const auto TESTS = std::array{
 				int fd = syscall32(SyscallNr32::EVENTFD2, 14, EFD_CLOEXEC);
 				close(fd);
 			}))
-		}, ENTRY_VERIFY_CB(EventFD2SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.initval.value() == 14);
 			VERIFY(sc.flags.flags() == cosmos::EventFile::Flag::CLOSE_ON_EXEC);
-		}), EXIT_VERIFY_CB(EventFDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}),
-	},
+		})
+	),
 #ifdef SYS_select
 	/* new select on non-legacy ABIs */
-	TestSpec{SystemCallNr::SELECT, Invokers{
+	make_spec<clues::SelectSystemCall>(SystemCallNr::SELECT, Invokers{
 			ABI64_ONLY(([]() {
 				call_newselect(SYS_select);
 			}))
-		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_entry(sc));
-		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_exit(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_select_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_select_exit(sc);
 		})
-	},
+	),
 	/* new select on legacy ABIs */
-	TestSpec{SystemCallNr::NEWSELECT, Invokers{
+	make_spec<clues::SelectSystemCall>(SystemCallNr::NEWSELECT, Invokers{
 			I386_ONLY(([]() {
 				call_newselect(SYS__newselect);
 			}))
@@ -1156,14 +1145,14 @@ const auto TESTS = std::array{
 						readset, writeset, nullptr, tv);
 				}
 			))
-		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_entry(sc));
-		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_exit(sc));
-		}),
-	},
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_select_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_select_exit(sc);
+		})
+	),
 	/* old select on legacy ABIs */
-	TestSpec{SystemCallNr::SELECT, Invokers{
+	make_spec<clues::SelectSystemCall>(SystemCallNr::SELECT, Invokers{
 			I386_ONLY(([]() {
 				int fd[2];
 				if (pipe(fd) < 0) {
@@ -1225,77 +1214,77 @@ const auto TESTS = std::array{
 
 				syscall32(SyscallNr32::SELECT, args);
 			}))
-		}, ENTRY_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_entry(sc, true));
-		}), EXIT_VERIFY_CB(SelectSystemCall, {
-			VERIFY(verify_select_exit(sc, true));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_select_entry(sc, true);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_select_exit(sc, true);
 		}),
 		"oldselect"
-	},
+	),
 #endif // SYS_select
 	/* available on all ABIs, but uses 32-bit timespec on I386 */
-	TestSpec{SystemCallNr::PSELECT6, Invokers{
+	make_spec<clues::PSelectSystemCall>(SystemCallNr::PSELECT6, Invokers{
 			[]() {
 				call_pselect<>();
 			},
 			I386_CROSS_ABI(([]() {
 				call_pselect32<clues::timespec32>();
 			}))
-		}, ENTRY_VERIFY_CB(PSelectSystemCall, {
-			VERIFY(verify_pselect_entry(sc));
-		}), EXIT_VERIFY_CB(PSelectSystemCall, {
-			VERIFY(verify_pselect_exit(sc));
-		}),
-	},
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_pselect_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_pselect_exit(sc);
+		})
+	),
 	/* variant on I386 using 64-bit timespec */
-	TestSpec{SystemCallNr::PSELECT6_TIME64, Invokers{
+	make_spec<clues::PSelectSystemCall>(SystemCallNr::PSELECT6_TIME64, Invokers{
 			I386_ONLY(([]() {
 				call_pselect<clues::timespec64>(SYS_pselect6_time64);
 			}))
 			I386_CROSS_ABI(([]() {
 				call_pselect32<clues::timespec64>(SyscallNr32::PSELECT6_TIME64);
 			}))
-		}, ENTRY_VERIFY_CB(PSelectSystemCall, {
-			VERIFY(verify_pselect_entry(sc));
-		}), EXIT_VERIFY_CB(PSelectSystemCall, {
-			VERIFY(verify_pselect_exit(sc));
-		}),
-	},
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_pselect_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_pselect_exit(sc);
+		})
+	),
 #ifndef COSMOS_AARCH64
-	TestSpec{SystemCallNr::EPOLL_CREATE, Invokers{
+	make_spec<clues::EPollCreateSystemCall>(SystemCallNr::EPOLL_CREATE, Invokers{
 			[]() {
 				::epoll_create(128);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::EPOLL_CREATE, 128);
 			}))
-		}, ENTRY_VERIFY_CB(EPollCreateSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(!sc.flags);
 			VERIFY(sc.size);
 			VERIFY(sc.size->value() == 128);
-		}), EXIT_VERIFY_CB(EPollCreateSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::EPOLL_CREATE1, Invokers{
+	make_spec<clues::EPollCreateSystemCall>(SystemCallNr::EPOLL_CREATE1, Invokers{
 			[]() {
 				::epoll_create1(EPOLL_CLOEXEC);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::EPOLL_CREATE1, EPOLL_CLOEXEC);
 			}))
-		}, ENTRY_VERIFY_CB(EPollCreateSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.flags);
 			VERIFY(!sc.size);
 			VERIFY(sc.flags->flags().raw() == EPOLL_CLOEXEC);
-		}), EXIT_VERIFY_CB(EPollCreateSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
-		}),
-	},
-	TestSpec{SystemCallNr::EPOLL_CTL, Invokers{
+		})
+	),
+	make_spec<clues::EPollCtlSystemCall>(SystemCallNr::EPOLL_CTL, Invokers{
 			[]() {
 				int efd = ::epoll_create(128);
 				struct epoll_event ev;
@@ -1310,7 +1299,7 @@ const auto TESTS = std::array{
 				ev->data.ptr = (void*)0x1234;
 				syscall32(SyscallNr32::EPOLL_CTL, efd, EPOLL_CTL_ADD, 0, ev);
 			}))
-		}, ENTRY_VERIFY_CB(EPollCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.epoll_fd.fd() == FIRST_FD);
 			VERIFY(sc.op.operation() == clues::item::EPollOperation::ADD);
 			VERIFY(sc.fd.fd() == cosmos::FileNum{0});
@@ -1318,12 +1307,12 @@ const auto TESTS = std::array{
 			VERIFY(ev.data.ptr == (void*)0x1234);
 			using enum clues::item::EPollEvent::Flag;
 			VERIFY(ev.flags() == clues::item::EPollEvent::Flags{INPUT, HANGUP});
-		}), EXIT_VERIFY_CB(EPollCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
+	),
 #ifdef SYS_epoll_wait
-	TestSpec{SystemCallNr::EPOLL_WAIT, Invokers{
+	make_spec<clues::EPollWaitSystemCall>(SystemCallNr::EPOLL_WAIT, Invokers{
 			[]() {
 				call_epoll_wait([](int efd) {
 					struct epoll_event ev[2];
@@ -1337,15 +1326,15 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::EPOLL_WAIT, efd, ev, 2, 100);
 				});
 			}))
-		}, ENTRY_VERIFY_CB(EPollWaitSystemCall, {
-			VERIFY(verify_epoll_wait_entry(sc));
-		}), EXIT_VERIFY_CB(EPollWaitSystemCall, {
-			VERIFY(verify_epoll_wait_exit(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_epoll_wait_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_epoll_wait_exit(sc);
 			VERIFY(sc.timeout_ms.value() == 100);
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::EPOLL_PWAIT, Invokers{
+	make_spec<clues::EPollPWaitSystemCall>(SystemCallNr::EPOLL_PWAIT, Invokers{
 			[]() {
 				call_epoll_wait([](int efd) {
 					struct epoll_event ev[2];
@@ -1365,15 +1354,15 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::EPOLL_PWAIT, efd, ev, 2, 100, ss, 8);
 				});
 			}))
-		}, ENTRY_VERIFY_CB(EPollPWaitSystemCall, {
-			VERIFY(verify_epoll_wait_entry(sc));
-		}), EXIT_VERIFY_CB(EPollPWaitSystemCall, {
-			VERIFY(verify_epoll_wait_exit(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_epoll_wait_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_epoll_wait_exit(sc);
 			VERIFY(sc.timeout_ms.value() == 100);
 			VERIFY(sc.sigmask.sigset()->isSet(cosmos::signal::TERMINATE));
-		}),
-	},
-	TestSpec{SystemCallNr::EPOLL_PWAIT2, Invokers{
+		})
+	),
+	make_spec<clues::EPollPWait2SystemCall>(SystemCallNr::EPOLL_PWAIT2, Invokers{
 			[]() {
 				call_epoll_wait([](int efd) {
 					struct epoll_event ev[2];
@@ -1400,18 +1389,18 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::EPOLL_PWAIT2, efd, ev, 2, ts, ss, 8);
 				});
 			}))
-		}, ENTRY_VERIFY_CB(EPollPWait2SystemCall, {
-			VERIFY(verify_epoll_wait_entry(sc));
-		}), EXIT_VERIFY_CB(EPollPWait2SystemCall, {
-			VERIFY(verify_epoll_wait_exit(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_epoll_wait_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_epoll_wait_exit(sc);
 			const auto &ts = *sc.timeout.spec();
 			VERIFY(ts.tv_sec == 0);
 			VERIFY(ts.tv_nsec == 100000);
 			VERIFY(sc.sigmask.sigset()->isSet(cosmos::signal::TERMINATE));
-		}),
-	},
+		})
+	),
 #ifndef COSMOS_AARCH64
-	TestSpec{SystemCallNr::POLL, Invokers{
+	make_spec<clues::PollSystemCall>(SystemCallNr::POLL, Invokers{
 			[]() {
 				call_poll([](struct pollfd fds[2]) {
 					::poll(fds, 2, 100);
@@ -1422,16 +1411,16 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::POLL, fds, 2, 100);
 				}, true);
 			}))
-		}, ENTRY_VERIFY_CB(PollSystemCall, {
-			VERIFY(verify_poll_entry(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_poll_entry(sc);
 			VERIFY(sc.timeout_ms.value() == 100);
-		}), EXIT_VERIFY_CB(PollSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.events_ready.value() == 2);
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::PPOLL, Invokers{
+	make_spec<clues::PPollSystemCall>(SystemCallNr::PPOLL, Invokers{
 			[]() {
 				call_ppoll([](struct pollfd *fds, sigset_t *ss) {
 					struct timespec ts;
@@ -1448,15 +1437,15 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::PPOLL, fds, 2, ts, ss, 8);
 				}, true);
 			}))
-		}, ENTRY_VERIFY_CB(PPollSystemCall, {
-			VERIFY(verify_ppoll_entry(sc));
-		}), EXIT_VERIFY_CB(PPollSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_ppoll_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.events_ready.value() == 2);
-		}),
-	},
+		})
+	),
 	/* variant on I386 using 64-bit timespec */
-	TestSpec{SystemCallNr::PPOLL_TIME64, Invokers{
+	make_spec<clues::PPollSystemCall>(SystemCallNr::PPOLL_TIME64, Invokers{
 			I386_ONLY(([]() {
 				call_ppoll([](struct pollfd *fds, sigset_t *ss) {
 					struct timespec ts;
@@ -1473,17 +1462,16 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::PPOLL_TIME64, fds, 2, ts, ss, 8);
 				}, true);
 			}))
-		}, ENTRY_VERIFY_CB(PPollSystemCall, {
-			VERIFY(verify_ppoll_entry(sc));
-		}), EXIT_VERIFY_CB(PPollSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_ppoll_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.events_ready.value() == 2);
-		}),
-	},
+		})
+	),
 };
 
 } // end anon ns
-
 
 int main(const int argc, const char **argv) {
 	SyscallTest test{TESTS};

@@ -2,8 +2,9 @@
 #include <charconv>
 #include <cstdlib>
 #include <iostream>
+#include <functional>
 #include <map>
-#include <type_traits>
+#include <memory>
 #include <vector>
 
 // cosmos
@@ -54,7 +55,6 @@ enum class IgnoreCalls : size_t {
 	AUTO = SIZE_MAX
 };
 
-using TraceVerifyCB = std::function<bool (Tracee &, const SystemCall &)>;
 using SyscallInvoker = std::function<void (void)>;
 
 /// A system call invocation config.
@@ -92,14 +92,98 @@ struct InvokerConfig {
 
 using Invokers = std::vector<InvokerConfig>;
 
-struct TestSpec {
+/// System call test specification base type.
+/**
+ * Specializations of this type introduce the concrete system call type which
+ * will be used in callback functions to check the instances.
+ **/
+struct TestSpecBase {
 	clues::SystemCallNr nr;
-	Invokers invokers;
-	TraceVerifyCB enter_verify;
-	TraceVerifyCB exit_verify;
+	const Invokers invokers;
 	/// a label to differentiate variants of the same system call, can be empty
 	std::string_view variant = {};
+
+	TestSpecBase(const clues::SystemCallNr _nr, const Invokers &_invokers,
+			const std::string_view _variant) :
+		nr{_nr},
+		invokers(std::move(_invokers)),
+		variant{_variant} {}
+
+	virtual ~TestSpecBase() = default;
+
+	/*
+	 * The callbacks will be overridden by derived types to invoke
+	 * verification callbacks using the downcasted system call type.
+	 *
+	 * SyscallInvoker will call them at the appropriate times.
+	 */
+	virtual void verifyEnter(Tracee &tracee, const SystemCall &sc) const = 0;
+	virtual void verifyExit(Tracee &tracee, const SystemCall &sc) const = 0;
 };
+
+template <typename SC>
+using VerifyCallback = std::function<void (Tracee &, const SC&)>;
+
+/// A system call test specification coupled to its concrete SystemCall type.
+template <typename SC>
+struct TestSpec :
+		public TestSpecBase {
+public: // types
+
+	using VerifyCB = VerifyCallback<SC>;
+
+public: // functions
+
+	TestSpec(const clues::SystemCallNr _nr, const Invokers &&_invokers,
+			const VerifyCB &&_enter, const VerifyCB &&_exit,
+			const std::string_view _variant = {}) :
+		TestSpecBase{_nr, std::move(_invokers), _variant},
+		m_enter{std::move(_enter)},
+		m_exit{std::move(_exit)} {}
+
+	void verifyEnter(Tracee &tracee, const SystemCall &sc) const override {
+		m_enter(tracee, downcast(sc));
+	}
+
+	void verifyExit(Tracee &tracee, const SystemCall &sc) const override {
+		m_exit(tracee, downcast(sc));
+	}
+
+protected: // functions
+
+	static const SC& downcast(const SystemCall &sc) {
+		return dynamic_cast<const SC&>(sc);
+	}
+
+protected: // data
+
+	const VerifyCB m_enter;
+	const VerifyCB m_exit;
+};
+
+/*
+ * these are just syntactic sugar to make it clearly visible which callback is
+ * for entry and which for exit verification in calls to `make_spec()`.
+ */
+template <typename Callable>
+const Callable&& on_entry(const Callable &&cb) { return {std::move(cb)}; }
+
+template <typename Callable>
+const Callable&& on_exit(const Callable &&cb) { return {std::move(cb)}; }
+
+using TestSpecPtr = std::shared_ptr<const TestSpecBase>;
+
+/*
+ * Allocates a concrete test spec for system call SC.
+ */
+template <typename SC>
+TestSpecPtr make_spec(const clues::SystemCallNr nr, const Invokers &&invokers,
+		const VerifyCallback<SC> &&enter, const VerifyCallback<SC> &&exit,
+		const std::string_view variant = {}) {
+	return std::make_shared<const TestSpec<SC>>(nr,
+			std::move(invokers), std::move(enter),
+			std::move(exit), variant);
+}
 
 /// An entry read from /proc/<pid>/maps
 struct TraceeMemoryRange {
@@ -216,45 +300,26 @@ bool is_valid_variable_ptr(const clues::SystemCall &sc, const clues::ForeignPtr 
 	return false;
 }
 
+class VerificationError :
+	public std::exception {
+public:
+	explicit VerificationError(const std::string_view expression) :
+			m_expression{expression} {
+	}
+
+	auto expression() const {
+		return m_expression;
+	}
+
+protected:
+	const std::string_view m_expression;
+};
+
 #define VERIFY(...) if (!(__VA_ARGS__)) { \
-	std::cerr << "check |" << #__VA_ARGS__ << "| failed\n"; \
-	return false; \
+	throw VerificationError{#__VA_ARGS__}; \
 }
 
 #define VERIFY_FALSE(expr) VERIFY(!(expr))
-
-#define ENTRY_VERIFY_CB(SYSTEM_CALL_TYPE, ...) [](Tracee &tracee, const SystemCall &_sc) -> bool { \
-	(void)tracee; \
-	try { \
-		const auto &sc = downcast<clues::SYSTEM_CALL_TYPE>(_sc); \
-		__VA_ARGS__ \
-		return true; \
-	} catch (...) { \
-		throw; \
-	} \
-}
-
-#define ENTRY_VERIFY_CB_CAPTURE(CAPTURE, SYSTEM_CALL_TYPE, ...) [CAPTURE](Tracee &tracee, const SystemCall &_sc) -> bool { \
-	(void)tracee; \
-	try { \
-		const auto &sc = downcast<clues::SYSTEM_CALL_TYPE>(_sc); \
-		__VA_ARGS__ \
-		return true; \
-	} catch (...) { \
-		throw; \
-	} \
-}
-
-#define EXIT_VERIFY_CB(SYSTEM_CALL_TYPE, ...) [](Tracee &tracee, const SystemCall &_sc) -> bool { \
-	(void)tracee; \
-	try { \
-		const auto &sc = downcast<clues::SYSTEM_CALL_TYPE>(_sc); \
-		__VA_ARGS__ \
-		return true; \
-	} catch (...) { \
-		throw; \
-	} \
-}
 
 /*
  * this is used to perform the same system call twice, which is useful when
@@ -272,12 +337,10 @@ class SyscallTracer :
 		public clues::EventConsumer {
 public:
 	explicit SyscallTracer(const SystemCallNr nr,
-			TraceVerifyCB enter_verify,
-			TraceVerifyCB exit_verify,
+			const TestSpecBase &test_spec,
 			const IgnoreCalls ignore_calls = IgnoreCalls::NONE) :
 				m_call_nr{nr},
-				m_enter_verify{enter_verify},
-				m_exit_verify{exit_verify},
+				m_spec{test_spec},
 				m_ignore_calls{ignore_calls} {
 	}
 
@@ -309,7 +372,17 @@ protected:
 			return;
 		}
 
-		m_entry_good = m_enter_verify(tracee, call);
+		try {
+			m_spec.verifyEnter(tracee, call);
+			m_entry_good = true;
+		} catch (const VerificationError &err) {
+			std::cout << std::flush;
+			std::cerr << std::format(
+				"system call entry verification failed for expression '{}'",
+				err.expression()
+			) << std::endl;
+			m_entry_good = false;
+		}
 	}
 
 	void syscallExit(clues::Tracee &tracee,
@@ -343,7 +416,17 @@ protected:
 			return;
 		}
 
-		m_exit_good = m_exit_verify(tracee, call);
+		try {
+			m_spec.verifyExit(tracee, call);
+			m_exit_good = true;
+		} catch (const VerificationError &err) {
+			std::cout << std::flush;
+			std::cerr << std::format(
+				"system call exit verification failed for expression '{}'",
+				err.expression()
+			) << std::endl;
+			m_exit_good = false;
+		}
 		m_ran_cbs = true;
 	}
 
@@ -428,8 +511,7 @@ public:
 protected:
 
 	const SystemCallNr m_call_nr;
-	TraceVerifyCB m_enter_verify;
-	TraceVerifyCB m_exit_verify;
+	const TestSpecBase &m_spec;
 	bool m_entry_good = false;
 	bool m_exit_good = false;
 	bool m_seen_initial_read = false;
@@ -506,11 +588,6 @@ MemoryRangeVector parse_memory_map(const Tracee &proc) {
 	return ret;
 }
 
-template <typename SC>
-const SC& downcast(const SystemCall &sc) {
-	return dynamic_cast<const SC&>(sc);
-}
-
 template <typename TEST_ARRAY>
 class SyscallTest :
 	public cosmos::TestBase {
@@ -526,8 +603,7 @@ protected:
 	void runTrace(
 		const SystemCallNr nr,
 		SyscallInvoker invoker,
-		TraceVerifyCB enter_verify,
-		TraceVerifyCB exit_verify,
+		const TestSpecBase &spec,
 		const IgnoreCalls ignore_calls = IgnoreCalls::NONE,
 		const clues::ABI abi = clues::ABI::UNKNOWN,
 		const std::string_view variant = "");
@@ -558,13 +634,12 @@ void SyscallTest<TEST_ARRAY>::runTests() {
 		 * fcntl64() is used in 32-bit emulation for I386 only, when
 		 * running a x86_64 tracer.
 		 */
-		for (const auto &cfg: spec.invokers) {
-			runTrace(spec.nr, cfg.invoker,
-				spec.enter_verify,
-				spec.exit_verify,
+		for (const auto &cfg: spec->invokers) {
+			runTrace(spec->nr, cfg.invoker,
+				*spec,
 				cfg.ignore_calls,
 				cfg.abi,
-				spec.variant);
+				spec->variant);
 		}
 	}
 }
@@ -573,8 +648,7 @@ template <typename TEST_ARRAY>
 void SyscallTest<TEST_ARRAY>::runTrace(
 		const SystemCallNr nr,
 		SyscallInvoker invoker,
-		TraceVerifyCB enter_verify,
-		TraceVerifyCB exit_verify,
+		const TestSpecBase &spec,
 		const IgnoreCalls ignore_calls,
 		const clues::ABI abi,
 		const std::string_view variant) {
@@ -614,7 +688,7 @@ void SyscallTest<TEST_ARRAY>::runTrace(
 				&name[0],
 				extra_label.c_str()
 	));
-	SyscallTracer tracer{nr, enter_verify, exit_verify, ignore_calls};
+	SyscallTracer tracer{nr, spec, ignore_calls};
 
 	SyscallInvoker invoker_wrapper = [abi, &invoker]() -> void {
 #ifdef COSMOS_X86_64

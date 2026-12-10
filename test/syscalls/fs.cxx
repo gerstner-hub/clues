@@ -13,7 +13,7 @@ namespace {
 
 /* shared entry check for faccessat1/2 */
 template <typename SC>
-bool check_faccessat_entry(const SC &access_sc) {
+void check_faccessat_entry(const SC &access_sc) {
 	VERIFY(access_sc.dirfd.fd() == FIRST_FD);
 	VERIFY(access_sc.path.data() == "etc");
 
@@ -21,15 +21,14 @@ bool check_faccessat_entry(const SC &access_sc) {
 	using cosmos::fs::AccessChecks;
 	const AccessChecks checks{AccessCheck::READ_OK, AccessCheck::EXEC_OK};
 	VERIFY(access_sc.mode.checks() == checks);
-	return true;
 };
 
 const auto LINKPATH = "/tmp/clues-syscall-fs-symlink";
 const auto LINKTARGET = "/test/link/target";
 
-const auto TESTS = std::array{
+const std::vector<TestSpecPtr> TESTS{
 #ifdef CLUES_HAVE_ACCESS
-	TestSpec{SystemCallNr::ACCESS, Invokers{
+	make_spec<clues::AccessSystemCall>(SystemCallNr::ACCESS, Invokers{
 			[]() {
 				if (access("/etc/", R_OK|X_OK) != 0) {
 
@@ -39,18 +38,19 @@ const auto TESTS = std::array{
 					alloc_str32("/etc/"), R_OK|X_OK);
 			}))
 
-		}, ENTRY_VERIFY_CB(AccessSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/etc/");
 			using cosmos::fs::AccessCheck;
 			using cosmos::fs::AccessChecks;
 			const AccessChecks checks{AccessCheck::READ_OK, AccessCheck::EXEC_OK};
 			VERIFY(sc.mode.checks() == checks);
-		}), EXIT_VERIFY_CB(AccessSystemCall, {
-			VERIFY(!sc.hasErrorCode());
 		}),
-	},
+		on_exit([](Tracee &, const auto &sc) {
+			VERIFY(!sc.hasErrorCode());
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::FACCESSAT, Invokers{
+	make_spec<clues::FAccessAtSystemCall>(SystemCallNr::FACCESSAT, Invokers{
 			[]() {
 				auto dirfd = open("/", O_RDONLY|O_DIRECTORY);
 				syscall(SYS_faccessat, dirfd, "etc", R_OK|X_OK);
@@ -59,13 +59,13 @@ const auto TESTS = std::array{
 				auto dirfd = open("/", O_RDONLY|O_DIRECTORY);
 				syscall32(SyscallNr32::FACCESSAT, dirfd, alloc_str32("etc"), R_OK|X_OK);
 			}))
-		}, ENTRY_VERIFY_CB(FAccessAtSystemCall, {
-			VERIFY(check_faccessat_entry(sc));
-		}), EXIT_VERIFY_CB(FAccessAtSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
+			check_faccessat_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(!sc.hasErrorCode());
-		}),
-	},
-	TestSpec{SystemCallNr::FACCESSAT2, Invokers{
+		})
+	),
+	make_spec<clues::FAccessAt2SystemCall>(SystemCallNr::FACCESSAT2, Invokers{
 			[]() {
 				auto dirfd = open("/", O_RDONLY|O_DIRECTORY);
 				syscall(SYS_faccessat2, dirfd, "etc", R_OK|X_OK, AT_EACCESS);
@@ -74,18 +74,17 @@ const auto TESTS = std::array{
 				auto dirfd = open("/", O_RDONLY|O_DIRECTORY);
 				syscall32(SyscallNr32::FACCESSAT2, dirfd, alloc_str32("etc"), R_OK|X_OK, AT_EACCESS);
 			}))
-		},
-		ENTRY_VERIFY_CB(FAccessAt2SystemCall, {
-			VERIFY(check_faccessat_entry(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			check_faccessat_entry(sc);
 			using AtFlags = clues::item::AtFlagsValue::AtFlags;
 			using enum clues::item::AtFlagsValue::AtFlag;
 			VERIFY(sc.flags.flags() == AtFlags{EACCESS})
-		}), EXIT_VERIFY_CB(FAccessAt2SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(!sc.hasErrorCode());
-		}),
-	},
+		})
+	),
 	/* TODO: cover more operations from fcntl */
-	TestSpec{SystemCallNr::FCNTL, Invokers{
+	make_spec<clues::FcntlSystemCall>(SystemCallNr::FCNTL, Invokers{
 			[]() { /* F_GETFD test */
 				int fd = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
 				syscall(SYS_fcntl, fd, F_GETFD);
@@ -94,20 +93,19 @@ const auto TESTS = std::array{
 				int fd = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
 				syscall32(SyscallNr32::FCNTL, fd, F_GETFD);
 			}))
-		},
-		ENTRY_VERIFY_CB(FcntlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			using Oper = clues::item::FcntlOperation::Oper;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.operation.operation() == Oper::GETFD);
-		}), EXIT_VERIFY_CB(FcntlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			using DescFlags = cosmos::FileDescriptor::DescFlags;
 			using enum cosmos::FileDescriptor::DescFlag;
 			VERIFY(sc.ret_fd_flags->flags() == DescFlags{CLOEXEC});
 		}),
 		"GETFD"
-	},
-	TestSpec{SystemCallNr::FCNTL, Invokers{
+	),
+	make_spec<clues::FcntlSystemCall>(SystemCallNr::FCNTL, Invokers{
 			[]() {
 				/* F_SETFD test */
 				int fd = open("/", O_RDONLY|O_DIRECTORY);
@@ -117,20 +115,19 @@ const auto TESTS = std::array{
 				int fd = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
 				syscall32(SyscallNr32::FCNTL, fd, F_SETFD, FD_CLOEXEC);
 			}))
-		},
-		ENTRY_VERIFY_CB(FcntlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			using Oper = clues::item::FcntlOperation::Oper;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.operation.operation() == Oper::SETFD);
 			using DescFlags = cosmos::FileDescriptor::DescFlags;
 			using enum cosmos::FileDescriptor::DescFlag;
 			VERIFY(sc.fd_flags_arg->flags() == DescFlags{CLOEXEC});
-		}), EXIT_VERIFY_CB(FcntlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"SETFD"
-	},
-	TestSpec{SystemCallNr::FCNTL64, Invokers{
+	),
+	make_spec<clues::FcntlSystemCall>(SystemCallNr::FCNTL64, Invokers{
 			I386_ONLY(([]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
 				syscall(SYS_fcntl64, fd, F_GETFD);
@@ -139,18 +136,18 @@ const auto TESTS = std::array{
 				int fd = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
 				syscall32(SyscallNr32::FCNTL64, fd, F_GETFD);
 			}))
-		}, ENTRY_VERIFY_CB(FcntlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			using Oper = clues::item::FcntlOperation::Oper;
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.operation.operation() == Oper::GETFD);
-		}), EXIT_VERIFY_CB(FcntlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			using DescFlags = cosmos::FileDescriptor::DescFlags;
 			using enum cosmos::FileDescriptor::DescFlag;
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.ret_fd_flags->flags() == DescFlags{CLOEXEC});
-		}),
-	},
-	TestSpec{SystemCallNr::FSTAT, Invokers{
+		})
+	),
+	make_spec<clues::FstatSystemCall>(SystemCallNr::FSTAT, Invokers{
 			[]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY);
 				struct stat st;
@@ -164,10 +161,10 @@ const auto TESTS = std::array{
 				auto st = alloc_struct32<struct stat>();
 				syscall32(SyscallNr32::FSTAT, fd, st);
 			}))
-		}, ENTRY_VERIFY_CB(FstatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(FstatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &sb = *sc.statbuf.status();
 			VERIFY(sb.valid());
@@ -175,9 +172,9 @@ const auto TESTS = std::array{
 			VERIFY(sb.type().isDirectory());
 			VERIFY(sb.uid() == cosmos::UserID::ROOT);
 			VERIFY(sb.gid() == cosmos::GroupID::ROOT);
-		}),
-	},
-	TestSpec{SystemCallNr::FSTAT64, Invokers{
+		})
+	),
+	make_spec<clues::FstatSystemCall>(SystemCallNr::FSTAT64, Invokers{
 			I386_ONLY(([]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
 				struct stat st;
@@ -188,10 +185,10 @@ const auto TESTS = std::array{
 				auto st = alloc_struct32<struct stat>();
 				syscall32(SyscallNr32::FSTAT64, fd, st);
 			}))
-		}, ENTRY_VERIFY_CB(FstatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(FstatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &sb = *sc.statbuf.status();
 			VERIFY(sb.valid());
@@ -199,9 +196,9 @@ const auto TESTS = std::array{
 			VERIFY(sb.type().isDirectory());
 			VERIFY(sb.uid() == cosmos::UserID::ROOT);
 			VERIFY(sb.gid() == cosmos::GroupID::ROOT);
-		}),
-	},
-	TestSpec{SystemCallNr::OLDFSTAT, Invokers{
+		})
+	),
+	make_spec<clues::FstatSystemCall>(SystemCallNr::OLDFSTAT, Invokers{
 			I386_ONLY(([]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY|O_CLOEXEC);
 				/* the struct will be too big, bug that should be no
@@ -214,10 +211,10 @@ const auto TESTS = std::array{
 				auto st = alloc_struct32<struct stat>();
 				syscall32(SyscallNr32::OLDFSTAT, fd, st);
 			}))
-		}, ENTRY_VERIFY_CB(FstatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(FstatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* NOTE: this call could fail if some of the metadata
 			 * doesn't fit in the old stat structure */
 			VERIFY(sc.hasResultValue());
@@ -227,10 +224,10 @@ const auto TESTS = std::array{
 			VERIFY(sb.type().isDirectory());
 			VERIFY(sb.uid() == cosmos::UserID::ROOT);
 			VERIFY(sb.gid() == cosmos::GroupID::ROOT);
-		}),
-	},
+		})
+	),
 #ifdef CLUES_HAVE_LEGACY_GETDENTS
-	TestSpec{SystemCallNr::GETDENTS, Invokers{
+	make_spec<clues::GetDentsSystemCall>(SystemCallNr::GETDENTS, Invokers{
 			[]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY);
 				char buffer[65535];
@@ -246,11 +243,11 @@ const auto TESTS = std::array{
 				char *buffer = alloc32<char*>(65535);
 				syscall32(SyscallNr32::GETDENTS, fd, buffer, 65535);
 			}))
-		}, ENTRY_VERIFY_CB(GetDentsSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == cosmos::FileNum{FIRST_FD});
 			VERIFY(sc.dirent.entries().size() == 0);
 			VERIFY(sc.size.value() == 65535);
-		}), EXIT_VERIFY_CB(GetDentsSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto bytes = sc.ret_bytes.value();
 			VERIFY(bytes > 0 && bytes < 65535);
@@ -274,9 +271,9 @@ const auto TESTS = std::array{
 
 			VERIFY(found_tmp && found_root);
 		})
-	},
+	),
 #endif
-	TestSpec{SystemCallNr::GETDENTS64, Invokers{
+	make_spec<clues::GetDentsSystemCall>(SystemCallNr::GETDENTS64, Invokers{
 			[]() {
 				int fd = open("/", O_RDONLY|O_DIRECTORY);
 				char buffer[65535];
@@ -287,10 +284,10 @@ const auto TESTS = std::array{
 				char *buffer = alloc32<char*>(65535);
 				syscall32(SyscallNr32::GETDENTS64, fd, buffer, 65535);
 			}))
-		}, ENTRY_VERIFY_CB(GetDentsSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == cosmos::FileNum{FIRST_FD});
 			VERIFY(sc.size.value() == 65535);
-		}), EXIT_VERIFY_CB(GetDentsSystemCall, {
+		}), on_exit([](Tracee &, const clues::GetDentsSystemCall &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto bytes = sc.ret_bytes.valueAs<unsigned int>();
 			VERIFY(bytes > 0 && bytes < 65535);
@@ -313,10 +310,10 @@ const auto TESTS = std::array{
 			}
 
 			VERIFY(found_tmp && found_root);
-		}),
-	},
+		})
+	),
 #ifdef CLUES_HAVE_LSTAT
-	TestSpec{SystemCallNr::LSTAT, Invokers{
+	make_spec<clues::LstatSystemCall>(SystemCallNr::LSTAT, Invokers{
 			InvokerConfig{[]() {
 				struct stat st;
 				TWICE(syscall(SYS_lstat, "/", &st));
@@ -328,19 +325,19 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/");
 				syscall32(SyscallNr32::LSTAT, path, st);
 			}))
-		}, ENTRY_VERIFY_CB(LstatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/");
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(LstatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &st = *sc.statbuf.status();
 			VERIFY(st.uid() == cosmos::UserID::ROOT);
 			VERIFY(st.gid() == cosmos::GroupID::ROOT);
 			VERIFY(st.type().isDirectory());
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::LSTAT64, Invokers{
+	make_spec<clues::LstatSystemCall>(SystemCallNr::LSTAT64, Invokers{
 			I386_ONLY(([]() {
 				struct stat st;
 				TWICE(syscall(SYS_lstat64, "/", &st));
@@ -350,17 +347,17 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/");
 				syscall32(SyscallNr32::LSTAT64, path, st);
 			}))
-		}, ENTRY_VERIFY_CB(LstatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/");
-		}), EXIT_VERIFY_CB(LstatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &st = *sc.statbuf.status();
 			VERIFY(st.uid() == cosmos::UserID::ROOT);
 			VERIFY(st.gid() == cosmos::GroupID::ROOT);
 			VERIFY(st.type().isDirectory());
 		})
-	},
-	TestSpec{SystemCallNr::OLDLSTAT, Invokers{
+	),
+	make_spec<clues::LstatSystemCall>(SystemCallNr::OLDLSTAT, Invokers{
 			I386_ONLY(([]() {
 				/* the struct will be too big, bug that should be no
 				 * matter as long as we don't touch it here */
@@ -372,18 +369,18 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/");
 				syscall32(SyscallNr32::OLDLSTAT, path, st);
 			}))
-		}, ENTRY_VERIFY_CB(LstatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/");
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(LstatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &st = *sc.statbuf.status();
 			VERIFY(st.uid() == cosmos::UserID::ROOT);
 			VERIFY(st.gid() == cosmos::GroupID::ROOT);
 			VERIFY(st.type().isDirectory());
-		}),
-	},
-	TestSpec{SystemCallNr::STAT64, Invokers{
+		})
+	),
+	make_spec<clues::StatSystemCall>(SystemCallNr::STAT64, Invokers{
 			I386_ONLY(([]() {
 				struct stat st;
 				TWICE(syscall(SYS_stat64, "/", &st));
@@ -393,19 +390,19 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/");
 				syscall32(SyscallNr32::STAT64, path, st);
 			}))
-		}, ENTRY_VERIFY_CB(StatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/");
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(StatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &st = *sc.statbuf.status();
 			VERIFY(st.uid() == cosmos::UserID::ROOT);
 			VERIFY(st.gid() == cosmos::GroupID::ROOT);
 			VERIFY(st.type().isDirectory());
-		}),
-	},
+		})
+	),
 #ifdef CLUES_HAVE_STAT
-	TestSpec{SystemCallNr::STAT, Invokers{
+	make_spec<clues::StatSystemCall>(SystemCallNr::STAT, Invokers{
 			InvokerConfig{[]() {
 				struct stat st;
 				TWICE(syscall(SYS_stat, "/", &st));
@@ -415,19 +412,19 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/");
 				syscall32(SyscallNr32::STAT, path, st);
 			}))
-		}, ENTRY_VERIFY_CB(StatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/");
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(StatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &st = *sc.statbuf.status();
 			VERIFY(st.uid() == cosmos::UserID::ROOT);
 			VERIFY(st.gid() == cosmos::GroupID::ROOT);
 			VERIFY(st.type().isDirectory());
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::OLDSTAT, Invokers{
+	make_spec<clues::StatSystemCall>(SystemCallNr::OLDSTAT, Invokers{
 			I386_ONLY(([]() {
 				struct stat st;
 				TWICE(syscall(SYS_oldstat, "/", &st));
@@ -437,19 +434,19 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/");
 				syscall32(SyscallNr32::OLDSTAT, path, st);
 			}))
-		}, ENTRY_VERIFY_CB(StatSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/");
 			VERIFY(sc.statbuf.status() == std::nullopt);
-		}), EXIT_VERIFY_CB(StatSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			const auto &st = *sc.statbuf.status();
 			VERIFY(st.uid() == cosmos::UserID::ROOT);
 			VERIFY(st.gid() == cosmos::GroupID::ROOT);
 			VERIFY(st.type().isDirectory());
-		}),
-	},
+		})
+	),
 #ifdef CLUES_HAVE_OPEN
-	TestSpec{SystemCallNr::OPEN, Invokers{
+	make_spec<clues::OpenSystemCall>(SystemCallNr::OPEN, Invokers{
 			[]() {
 				syscall(SYS_open, "/etc/fstab", O_RDONLY|O_CLOEXEC);
 			},
@@ -457,7 +454,7 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/etc/fstab");
 				syscall32(SyscallNr32::OPEN, path, O_RDONLY|O_CLOEXEC);
 			}))
-		}, ENTRY_VERIFY_CB(OpenSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.filename.data() == "/etc/fstab");
 			using enum cosmos::OpenMode;
 			using enum cosmos::OpenFlag;
@@ -465,12 +462,12 @@ const auto TESTS = std::array{
 			VERIFY(sc.flags.flags() == OpenFlags{CLOEXEC});
 			VERIFY(sc.flags.mode() == READ_ONLY);
 			VERIFY(!sc.mode.has_value());
-		}), EXIT_VERIFY_CB(OpenSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
 		})
-	},
-	TestSpec{SystemCallNr::OPEN, Invokers{
+	),
+	make_spec<clues::OpenSystemCall>(SystemCallNr::OPEN, Invokers{
 			[]() {
 				syscall(SYS_open, "/tmp", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0755);
 			},
@@ -478,7 +475,7 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/tmp");
 				syscall32(SyscallNr32::OPEN, path, O_WRONLY|O_TMPFILE|O_CLOEXEC, 0755);
 			}))
-		}, ENTRY_VERIFY_CB(OpenSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.filename.data() == "/tmp");
 			using enum cosmos::OpenMode;
 			using enum cosmos::OpenFlag;
@@ -488,14 +485,14 @@ const auto TESTS = std::array{
 			VERIFY(sc.mode.has_value());
 			const auto &mode_par = *sc.mode;
 			VERIFY(mode_par.mode() == cosmos::FileMode{cosmos::FileModeBit{0755}});
-		}), EXIT_VERIFY_CB(OpenSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
 		}),
 		"CREAT"
-	},
+	),
 #endif
-	TestSpec{SystemCallNr::OPENAT, Invokers{
+	make_spec<clues::OpenAtSystemCall>(SystemCallNr::OPENAT, Invokers{
 			InvokerConfig{[]() {
 				auto fd = open("/etc", O_RDONLY|O_DIRECTORY);
 				syscall(SYS_openat, fd, "fstab", O_RDONLY|O_CLOEXEC);
@@ -506,7 +503,7 @@ const auto TESTS = std::array{
 				auto fd = open(dirpath, O_RDONLY|O_DIRECTORY);
 				syscall32(SyscallNr32::OPENAT, fd, filepath, O_RDONLY|O_CLOEXEC);
 			}), IgnoreCalls{3})
-		}, ENTRY_VERIFY_CB(OpenAtSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD)
 			VERIFY(sc.filename.data() == "fstab");
 			using enum cosmos::OpenMode;
@@ -515,12 +512,12 @@ const auto TESTS = std::array{
 			VERIFY(sc.flags.flags() == OpenFlags{CLOEXEC});
 			VERIFY(sc.flags.mode() == READ_ONLY);
 			VERIFY(!sc.mode.has_value());
-		}), EXIT_VERIFY_CB(OpenAtSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == SECOND_FD);
-		}),
-	},
-	TestSpec{SystemCallNr::OPENAT, Invokers{
+		})
+	),
+	make_spec<clues::OpenAtSystemCall>(SystemCallNr::OPENAT, Invokers{
 			InvokerConfig{[]() {
 				auto fd = open("/tmp", O_RDONLY|O_DIRECTORY);
 				syscall(SYS_openat, fd, ".", O_WRONLY|O_TMPFILE|O_CLOEXEC, 0755);
@@ -531,7 +528,7 @@ const auto TESTS = std::array{
 				auto fd = open(dirpath, O_RDONLY|O_DIRECTORY);
 				syscall32(SyscallNr32::OPENAT, fd, filepath, O_WRONLY|O_CLOEXEC|O_TMPFILE, 0755);
 			}), IgnoreCalls{3})
-		}, ENTRY_VERIFY_CB(OpenAtSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD)
 			VERIFY(sc.filename.data() == ".");
 			using enum cosmos::OpenMode;
@@ -542,13 +539,13 @@ const auto TESTS = std::array{
 			VERIFY(sc.mode.has_value());
 			const auto &mode_par = *sc.mode;
 			VERIFY(mode_par.mode() == cosmos::FileMode{cosmos::FileModeBit{0755}});
-		}), EXIT_VERIFY_CB(OpenAtSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == SECOND_FD);
 		}),
 		"CREAT"
-	},
-	TestSpec{SystemCallNr::FADVISE64, Invokers{
+	),
+	make_spec<clues::FAdviseSystemCall>(SystemCallNr::FADVISE64, Invokers{
 			[]() {
 				auto fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0640);
 #ifdef COSMOS_X86_64
@@ -565,16 +562,16 @@ const auto TESTS = std::array{
 				auto fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0640);
 				syscall32(SyscallNr32::FADVISE64, fd, 123, 1, 4096, POSIX_FADV_NOREUSE);
 			}))
-		}, ENTRY_VERIFY_CB(FAdviseSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.offset() == (1LL << 32) + 123);
 			VERIFY(sc.size() == 4096);
 			VERIFY(sc.advice.advice() == cosmos::FileDescriptor::AccessAdvice::NOREUSE);
-		}), EXIT_VERIFY_CB(FAdviseSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
-		}),
-	},
-	TestSpec{SystemCallNr::FADVISE64_64, Invokers{
+		})
+	),
+	make_spec<clues::FAdviseSystemCall>(SystemCallNr::FADVISE64_64, Invokers{
 			I386_ONLY(([]() {
 				auto fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0640);
 				syscall(SYS_fadvise64_64, fd, 128, 1, 64, 2, POSIX_FADV_RANDOM);
@@ -583,16 +580,16 @@ const auto TESTS = std::array{
 				auto fd = open("/tmp", O_TMPFILE|O_RDWR|O_CLOEXEC, 0640);
 				syscall32(SyscallNr32::FADVISE64_64, fd, 128, 1, 64, 2, POSIX_FADV_RANDOM);
 			}))
-		}, ENTRY_VERIFY_CB(FAdviseSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.offset() == (1LL << 32) + 128);
 			VERIFY(sc.size() == (1LL << 33) + 64);
 			VERIFY(sc.advice.advice() == cosmos::FileDescriptor::AccessAdvice::RANDOM);
-		}), EXIT_VERIFY_CB(FAdviseSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
-		}),
-	},
-	TestSpec{SystemCallNr::UMASK, Invokers{
+		})
+	),
+	make_spec<clues::UmaskSystemCall>(SystemCallNr::UMASK, Invokers{
 			InvokerConfig{[]() {
 				umask(0011);
 				umask(0077);
@@ -601,15 +598,15 @@ const auto TESTS = std::array{
 				umask(0011);
 				syscall32(SyscallNr32::UMASK, 0077);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(UmaskSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.new_mask.mode() == cosmos::FileMode{cosmos::ModeT{0077}});
-		}), EXIT_VERIFY_CB(UmaskSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.old_mask.mode() == cosmos::FileMode{cosmos::ModeT{0011}});
 		})
-	},
+	),
 #ifdef CLUES_HAVE_READLINK /* not available on aarch64 */
-	TestSpec{SystemCallNr::READLINK, Invokers{
+	make_spec<clues::ReadLinkSystemCall>(SystemCallNr::READLINK, Invokers{
 			[]() {
 				if (symlink(LINKTARGET, LINKPATH) < 0) {
 
@@ -629,18 +626,18 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::READLINK, linkpath, buf, 1024);
 				unlink(LINKPATH);
 			}))
-		}, ENTRY_VERIFY_CB(ReadLinkSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(*sc.path.data() == LINKPATH);
 			VERIFY(sc.bufsiz.value() == 1024);
 			VERIFY(is_valid_variable_ptr(sc, sc.buf.ptr()));
-		}), EXIT_VERIFY_CB(ReadLinkSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.filled_bytes.value() == strlen(LINKTARGET));
 			VERIFY(*sc.buf.data() == LINKTARGET);
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::READLINKAT, Invokers{
+	make_spec<clues::ReadLinkAtSystemCall>(SystemCallNr::READLINKAT, Invokers{
 			[]() {
 				if (symlink(LINKTARGET, LINKPATH) < 0) {
 				}
@@ -662,18 +659,18 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::READLINKAT, fd, linkpath, buf, 1024);
 				unlink(LINKPATH);
 			}))
-		}, ENTRY_VERIFY_CB(ReadLinkAtSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(*sc.path.data() == LINKPATH);
 			VERIFY(sc.bufsiz.value() == 1024);
 			VERIFY(is_valid_variable_ptr(sc, sc.buf.ptr()));
 			VERIFY(sc.dirfd.fd() == FIRST_FD);
-		}), EXIT_VERIFY_CB(ReadLinkAtSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.filled_bytes.value() == strlen(LINKTARGET));
 			VERIFY(*sc.buf.data() == LINKTARGET);
-		}),
-	},
-	TestSpec{SystemCallNr::STATFS, Invokers{
+		})
+	),
+	make_spec<clues::StatFSSystemCall>(SystemCallNr::STATFS, Invokers{
 			[]() {
 				struct statfs st;
 #ifdef COSMOS_I386
@@ -687,19 +684,19 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/proc");
 				syscall32(SyscallNr32::STATFS, path, st);
 			}))
-		}, ENTRY_VERIFY_CB(StatFSSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/proc");
 			VERIFY(!sc.buf.status());
-		}), EXIT_VERIFY_CB(StatFSSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.buf.status().has_value());
 			const auto &st = *sc.buf.status();
 			VERIFY(st.valid());
 			VERIFY(st.fsType() == cosmos::FileSystemStatus::Magic::PROC);
 			VERIFY(st.nameLen() >= 255);
-		}),
-	},
-	TestSpec{SystemCallNr::FSTATFS, Invokers{
+		})
+	),
+	make_spec<clues::FStatFSSystemCall>(SystemCallNr::FSTATFS, Invokers{
 			[]() {
 				struct statfs st;
 				int fd = open("/proc", O_RDONLY|O_DIRECTORY);
@@ -714,20 +711,20 @@ const auto TESTS = std::array{
 				auto st = alloc_struct32<clues::statfs>();
 				syscall32(SyscallNr32::FSTATFS, fd, st);
 			}))
-		}, ENTRY_VERIFY_CB(FStatFSSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(!sc.buf.status());
-		}), EXIT_VERIFY_CB(FStatFSSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.buf.status().has_value());
 			const auto &st = *sc.buf.status();
 			VERIFY(st.valid());
 			VERIFY(st.fsType() == cosmos::FileSystemStatus::Magic::PROC);
 			VERIFY(st.nameLen() >= 255);
-		}),
-	},
+		})
+	),
 #ifdef COSMOS_X86
-	TestSpec{SystemCallNr::FSTATFS64, Invokers{
+	make_spec<clues::FStatFSSystemCall>(SystemCallNr::FSTATFS64, Invokers{
 			I386_ONLY(([]() {
 				struct statfs st;
 				int fd = open("/proc", O_RDONLY|O_DIRECTORY);
@@ -738,21 +735,21 @@ const auto TESTS = std::array{
 				auto st = alloc_struct32<clues::statfs64>();
 				syscall32(SyscallNr32::FSTATFS64, fd, sizeof(*st), st);
 			}))
-		}, ENTRY_VERIFY_CB(FStatFSSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			VERIFY(sc.size.has_value());
 			VERIFY(sc.size->value() == sizeof(clues::statfs64));
 			VERIFY(!sc.buf.status());
-		}), EXIT_VERIFY_CB(FStatFSSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.buf.status().has_value());
 			const auto &st = *sc.buf.status();
 			VERIFY(st.valid());
 			VERIFY(st.fsType() == cosmos::FileSystemStatus::Magic::PROC);
 			VERIFY(st.nameLen() >= 255);
-		}),
-	},
-	TestSpec{SystemCallNr::STATFS64, Invokers{
+		})
+	),
+	make_spec<clues::StatFSSystemCall>(SystemCallNr::STATFS64, Invokers{
 			I386_ONLY(([]() {
 				struct statfs st;
 				statfs("/proc", &st);
@@ -762,22 +759,22 @@ const auto TESTS = std::array{
 				auto path = alloc_str32("/proc");
 				syscall32(SyscallNr32::STATFS64, path, sizeof(*st), st);
 			}))
-		}, ENTRY_VERIFY_CB(StatFSSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.path.data() == "/proc");
 			VERIFY(sc.size.has_value());
 			VERIFY(sc.size->value() == sizeof(clues::statfs64));
 			VERIFY(!sc.buf.status());
-		}), EXIT_VERIFY_CB(StatFSSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.buf.status().has_value());
 			const auto &st = *sc.buf.status();
 			VERIFY(st.valid());
 			VERIFY(st.fsType() == cosmos::FileSystemStatus::Magic::PROC);
 			VERIFY(st.nameLen() >= 255);
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::DUP, Invokers{
+	make_spec<clues::DupSystemCall>(SystemCallNr::DUP, Invokers{
 			[]() {
 				if (dup(0) < 0) {
 				}
@@ -785,47 +782,47 @@ const auto TESTS = std::array{
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::DUP, 0);
 			}))
-		}, ENTRY_VERIFY_CB(DupSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.oldfd.fd() == cosmos::FileNum{0});
-		}), EXIT_VERIFY_CB(DupSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.retfd.fd() == FIRST_FD);
-		}),
-	},
+		})
+	),
 #ifdef SYS_dup2
-	TestSpec{SystemCallNr::DUP2, Invokers{
+	make_spec<clues::Dup2SystemCall>(SystemCallNr::DUP2, Invokers{
 			[]() {
 				(void)dup2(0, 50);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::DUP2, 0, 50);
 			}))
-		}, ENTRY_VERIFY_CB(Dup2SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.oldfd.fd() == cosmos::FileNum{0});
 			VERIFY(sc.newfd.fd() == cosmos::FileNum{50});
-		}), EXIT_VERIFY_CB(Dup2SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.retfd.fd() == cosmos::FileNum{50});
-		}),
-	},
+		})
+	),
 #endif
-	TestSpec{SystemCallNr::DUP3, Invokers{
+	make_spec<clues::Dup3SystemCall>(SystemCallNr::DUP3, Invokers{
 			[]() {
 				(void)dup3(0, 50, O_CLOEXEC);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::DUP3, 0, 50, O_CLOEXEC);
 			}))
-		}, ENTRY_VERIFY_CB(Dup3SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.oldfd.fd() == cosmos::FileNum{0});
 			VERIFY(sc.newfd.fd() == cosmos::FileNum{50});
 			VERIFY(sc.flags.flags().raw() == O_CLOEXEC);
-		}), EXIT_VERIFY_CB(Dup3SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.retfd.fd() == cosmos::FileNum{50});
 		})
-	},
-	TestSpec{SystemCallNr::GETCWD, Invokers{
+	),
+	make_spec<clues::GetCWDSystemCall>(SystemCallNr::GETCWD, Invokers{
 			[]() {
 				if (chdir("/tmp") < 0) {
 					return;
@@ -843,16 +840,16 @@ const auto TESTS = std::array{
 				auto path = alloc32<char*>(PATH_MAX);
 				syscall32(SyscallNr32::GETCWD, path, PATH_MAX);
 			}))
-		}, ENTRY_VERIFY_CB(GetCWDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(!sc.cwd.data());
 			VERIFY(sc.bufsiz.value() == PATH_MAX);
-		}), EXIT_VERIFY_CB(GetCWDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.cwd.data() == "/tmp");
 			VERIFY(sc.filled.value() == sc.cwd.data()->size() + 1);
-		}),
-	},
-	TestSpec{SystemCallNr::CHDIR, Invokers{
+		})
+	),
+	make_spec<clues::ChDirSystemCall>(SystemCallNr::CHDIR, Invokers{
 			[]() {
 				if (::chdir("/tmp") < 0) {
 
@@ -862,13 +859,13 @@ const auto TESTS = std::array{
 				auto ncwd = alloc_str32("/tmp");
 				syscall32(SyscallNr32::CHDIR, ncwd);
 			}))
-		}, ENTRY_VERIFY_CB(ChDirSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.cwd.data() == "/tmp");
-		}), EXIT_VERIFY_CB(ChDirSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::FCHDIR, Invokers{
+	),
+	make_spec<clues::FChDirSystemCall>(SystemCallNr::FCHDIR, Invokers{
 			[]() {
 				int fd = open("/tmp", O_RDONLY|O_DIRECTORY);
 				if (::fchdir(fd) < 0) {
@@ -879,12 +876,12 @@ const auto TESTS = std::array{
 				int fd = open("/tmp", O_RDONLY|O_DIRECTORY);
 				syscall32(SyscallNr32::FCHDIR, fd);
 			}))
-		}, ENTRY_VERIFY_CB(FChDirSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
-		}), EXIT_VERIFY_CB(FChDirSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
-		}),
-	},
+		})
+	),
 };
 
 } // end ns

@@ -31,8 +31,8 @@ void pidfd_call_for_child(std::function<void (int)> cb) {
 	}
 }
 
-const auto TESTS = std::array{
-	TestSpec{SystemCallNr::CLONE, Invokers{
+const std::vector<TestSpecPtr> TESTS{
+	make_spec<clues::CloneSystemCall>(SystemCallNr::CLONE, Invokers{
 			[]() {
 				pid_t child_tid = 9000;
 
@@ -69,7 +69,7 @@ const auto TESTS = std::array{
 					wait(NULL);
 				}
 			}))
-		}, ENTRY_VERIFY_CB(CloneSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			using enum cosmos::CloneFlag;
 			if (sc.abi() != clues::ABI::I386 && sizeof(long) == 8) {
 				VERIFY(sc.flags.flags() == cosmos::CloneFlags{CLEAR_SIGHAND, PARENT_SETTID});
@@ -85,13 +85,13 @@ const auto TESTS = std::array{
 			 * addresses used in the invoker code */
 			VERIFY(((uintptr_t)parent_tid.pointer() & STACK_ADDR) == STACK_ADDR ||
 					!clues::is_default_abi(sc.abi()));
-		}), EXIT_VERIFY_CB(CloneSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(!sc.hasErrorCode());
 			const auto& parent_tid = *sc.parent_tid;
 			VERIFY(sc.new_pid.pid() == parent_tid.value());
 		})
-	},
-	TestSpec{SystemCallNr::CLONE3, Invokers{
+	),
+	make_spec<clues::Clone3SystemCall>(SystemCallNr::CLONE3, Invokers{
 			[]() {
 				int pidfd;
 				int child_tid;
@@ -122,7 +122,7 @@ const auto TESTS = std::array{
 					wait(NULL);
 				}
 			}))
-		}, ENTRY_VERIFY_CB(Clone3SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			using enum cosmos::CloneFlag;
 			VERIFY(sc.size.value() == sizeof(clone_args));
 			const auto &args = *sc.cl_args.args();
@@ -130,13 +130,13 @@ const auto TESTS = std::array{
 			VERIFY(args.exitSignal().raw() == cosmos::SignalNr::CHILD);
 			VERIFY(args.stack() == nullptr);
 			VERIFY(args.stackSize() == 0);
-		}), EXIT_VERIFY_CB(Clone3SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(!sc.hasErrorCode());
 			VERIFY(sc.cl_args.pidfd() == FIRST_FD);
 			VERIFY(sc.pid.pid() == static_cast<cosmos::ProcessID>(sc.cl_args.tid()));
-		}),
-	},
-	TestSpec{SystemCallNr::EXECVE, Invokers{
+		})
+	),
+	make_spec<clues::ExecveSystemCall>(SystemCallNr::EXECVE, Invokers{
 			[]() {
 				const char* const args[] = {exiter.c_str(), "5", NULL};
 				const char* const env[] = {"THIS=THAT", "ME=YOU", NULL};
@@ -162,15 +162,15 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::EXECVE, exiter32, args, env);
 				_exit(128);
 			}))
-		}, ENTRY_VERIFY_CB(ExecveSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.pathname.data() == exiter);
 			VERIFY(sc.argv.data() == cosmos::StringVector{exiter, "5"});
 			VERIFY(sc.envp.data() == cosmos::StringVector{"THIS=THAT", "ME=YOU"});
-		}), EXIT_VERIFY_CB(ExecveSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::EXECVEAT, Invokers{
+	),
+	make_spec<clues::ExecveAtSystemCall>(SystemCallNr::EXECVEAT, Invokers{
 			[]() {
 				int fd = open(exiter.c_str(), O_RDONLY|O_PATH);
 				const char* const args[] = {exiter.c_str(), "5", NULL};
@@ -202,7 +202,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::EXECVEAT, fd, empty, args, env, AT_EMPTY_PATH);
 				_exit(128);
 			}))
-		}, ENTRY_VERIFY_CB(ExecveAtSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.dirfd.fd() == FIRST_FD);
 			VERIFY(sc.pathname.data() == "");
 			VERIFY(sc.argv.data() == cosmos::StringVector{exiter, "5"});
@@ -210,27 +210,27 @@ const auto TESTS = std::array{
 			using AtFlags = clues::item::AtFlagsValue::AtFlags;
 			using enum clues::item::AtFlagsValue::AtFlag;
 			VERIFY(sc.flags.flags() == AtFlags{EMPTY_PATH});
-		}), EXIT_VERIFY_CB(ExecveAtSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::EXIT_GROUP, Invokers{
+	),
+	make_spec<clues::ExitGroupSystemCall>(SystemCallNr::EXIT_GROUP, Invokers{
 			[]() {
 				syscall(SYS_exit_group, 99);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::EXIT_GROUP, 99);
 			}))
-		}, ENTRY_VERIFY_CB(ExitGroupSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.status.status() == cosmos::ExitStatus{99});
-		}), EXIT_VERIFY_CB(ExitGroupSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* there will be no syscall return event for exit
 			 * system calls */
 			(void)sc;
 		})
-	},
+	),
 #ifdef CLUES_HAVE_FORK
-	TestSpec{SystemCallNr::FORK, Invokers{
+	make_spec<clues::ForkSystemCall>(SystemCallNr::FORK, Invokers{
 			[]() {
 				/* the fork() wrapper may invoke SYS_clone instead */
 				if (syscall(SYS_fork) == 0) {
@@ -246,163 +246,163 @@ const auto TESTS = std::array{
 					wait(NULL);
 				}
 			}))
-		}, ENTRY_VERIFY_CB(ForkSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(ForkSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
+	),
 #endif
-	TestSpec{SystemCallNr::GETUID, Invokers{
+	make_spec<clues::GetUIDSystemCall>(SystemCallNr::GETUID, Invokers{
 			[]() {
 				syscall(SYS_getuid);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETUID);
 			}))
-		}, ENTRY_VERIFY_CB(GetUIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetUIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.uid() == cosmos::proc::get_real_user_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETUID32, Invokers{
+	),
+	make_spec<clues::GetUIDSystemCall>(SystemCallNr::GETUID32, Invokers{
 			I386_ONLY(([]() {
 				syscall(SYS_getuid32);
 			}))
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETUID32);
 			}))
-		}, ENTRY_VERIFY_CB(GetUIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetUIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.uid() == cosmos::proc::get_real_user_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETEUID, Invokers{
+	),
+	make_spec<clues::GetEUIDSystemCall>(SystemCallNr::GETEUID, Invokers{
 			[]() {
 				syscall(SYS_geteuid);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETEUID);
 			}))
-		}, ENTRY_VERIFY_CB(GetEUIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetEUIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.uid() == cosmos::proc::get_effective_user_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETEUID32, Invokers{
+	),
+	make_spec<clues::GetEUIDSystemCall>(SystemCallNr::GETEUID32, Invokers{
 			I386_ONLY(([]() {
 				syscall(SYS_geteuid32);
 			}))
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETEUID32);
 			}))
-		}, ENTRY_VERIFY_CB(GetEUIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetEUIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.uid() == cosmos::proc::get_effective_user_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETGID, Invokers{
+	),
+	make_spec<clues::GetGIDSystemCall>(SystemCallNr::GETGID, Invokers{
 			[]() {
 				syscall(SYS_getgid);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETGID);
 			}))
-		}, ENTRY_VERIFY_CB(GetGIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetGIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.gid() == cosmos::proc::get_real_group_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETGID32, Invokers{
+	),
+	make_spec<clues::GetGIDSystemCall>(SystemCallNr::GETGID32, Invokers{
 			I386_ONLY(([]() {
 				syscall(SYS_getgid32);
 			}))
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETGID32);
 			}))
-		}, ENTRY_VERIFY_CB(GetGIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetGIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.gid() == cosmos::proc::get_real_group_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETEGID, Invokers{
+	),
+	make_spec<clues::GetEGIDSystemCall>(SystemCallNr::GETEGID, Invokers{
 			[]() {
 				syscall(SYS_getegid);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETEGID);
 			}))
-		}, ENTRY_VERIFY_CB(GetEGIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetEGIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.gid() == cosmos::proc::get_effective_group_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETEGID32, Invokers{
+	),
+	make_spec<clues::GetEGIDSystemCall>(SystemCallNr::GETEGID32, Invokers{
 			I386_ONLY(([]() {
 				syscall(SYS_getegid32);
 			}))
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETEGID32);
 			}))
-		}, ENTRY_VERIFY_CB(GetEGIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* no input parameters */
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetEGIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.gid() == cosmos::proc::get_effective_group_id());
 		})
-	},
-	TestSpec{SystemCallNr::GETPID, Invokers{
+	),
+	make_spec<clues::GetPIDSystemCall>(SystemCallNr::GETPID, Invokers{
 			[]() {
 				getpid();
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETPID);
 			}))
-		}, ENTRY_VERIFY_CB(GetPIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetPIDSystemCall, {
+		}), on_exit([](Tracee &tracee, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.pid() == tracee.pid());
 		})
-	},
-	TestSpec{SystemCallNr::GETPPID, Invokers{
+	),
+	make_spec<clues::GetPPIDSystemCall>(SystemCallNr::GETPPID, Invokers{
 			[]() {
 				getppid();
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETPPID);
 			}))
-		}, ENTRY_VERIFY_CB(GetPPIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetPPIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.pid() == cosmos::proc::get_own_pid());
 		})
-	},
-	TestSpec{SystemCallNr::GETPGID, Invokers{
+	),
+	make_spec<clues::GetPGIDSystemCall>(SystemCallNr::GETPGID, Invokers{
 			InvokerConfig{[]() {
 				getpgid(getpid());
 				}, IgnoreCalls{1}},
@@ -410,57 +410,57 @@ const auto TESTS = std::array{
 				const auto pid = getpid();
 				syscall32(SyscallNr32::GETPGID, pid);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(GetPGIDSystemCall, {
+		}, on_entry([](Tracee &tracee, const auto &sc) {
 			VERIFY(sc.pid.pid() == tracee.pid());
-		}), EXIT_VERIFY_CB(GetPGIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.pgid() ==
 					cosmos::proc::get_process_group_of(cosmos::proc::get_own_pid()));
 		})
-	},
-	TestSpec{SystemCallNr::GETTID, Invokers{
+	),
+	make_spec<clues::GetTIDSystemCall>(SystemCallNr::GETTID, Invokers{
 			[]() {
 				gettid();
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETTID);
 			}))
-		}, ENTRY_VERIFY_CB(GetTIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			(void)sc;
-		}), EXIT_VERIFY_CB(GetTIDSystemCall, {
+		}), on_exit([](Tracee &tracee, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(cosmos::as_pid(sc.id.tid()) == tracee.pid());
 		})
-	},
-	TestSpec{SystemCallNr::GETSID, Invokers{
+	),
+	make_spec<clues::GetSIDSystemCall>(SystemCallNr::GETSID, Invokers{
 			[]() {
 				getsid(getpid());
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::GETSID, getpid());
 			}))
-		}, ENTRY_VERIFY_CB(GetSIDSystemCall, {
+		}, on_entry([](Tracee &tracee, const auto &sc) {
 			VERIFY(sc.pid.pid() == tracee.pid());
-		}), EXIT_VERIFY_CB(GetSIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.id.sid() == cosmos::proc::get_session_of(cosmos::proc::get_own_pid()));
 		})
-	},
-	TestSpec{SystemCallNr::SETSID, Invokers{
+	),
+	make_spec<clues::SetSIDSystemCall>(SystemCallNr::SETSID, Invokers{
 			[]() {
 				setsid();
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::SETSID);
 			}))
-		}, ENTRY_VERIFY_CB(SetSIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			(void)sc;
-		}), EXIT_VERIFY_CB(SetSIDSystemCall, {
+		}), on_exit([](Tracee &tracee, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_sid.sid() == cosmos::proc::get_session_of(tracee.pid()));
 		})
-	},
-	TestSpec{SystemCallNr::WAIT4, Invokers{
+	),
+	make_spec<clues::Wait4SystemCall>(SystemCallNr::WAIT4, Invokers{
 			[]() {
 				if (const auto pid = plain_fork(); pid == 0) {
 					::_exit(10);
@@ -479,12 +479,12 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::WAIT4, pid, status, WCONTINUED, ru);
 				}
 			}))
-		}, ENTRY_VERIFY_CB(Wait4SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(cosmos::to_integral(sc.pid.pid()) > 0);
 			using enum cosmos::WaitFlag;
 			const auto options = sc.options.options();
 			VERIFY(options[WAIT_FOR_CONTINUED]);
-		}), EXIT_VERIFY_CB(Wait4SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(cosmos::to_integral(sc.event_pid.pid()) > 0);
 			VERIFY(sc.pid.pid() == sc.event_pid.pid());
@@ -493,8 +493,8 @@ const auto TESTS = std::array{
 			VERIFY(status->exited() && status->status() == cosmos::ExitStatus{10});
 			VERIFY(sc.rusage.usage() != std::nullopt);
 		})
-	},
-	TestSpec{SystemCallNr::WAITID, Invokers{
+	),
+	make_spec<clues::WaitIDSystemCall>(SystemCallNr::WAITID, Invokers{
 			[]() {
 				if (const auto pid = plain_fork(); pid == 0) {
 					::_exit(10);
@@ -511,7 +511,7 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::WAITID, P_PID, pid, sinfo, WEXITED, nullptr);
 				}
 			}))
-		}, ENTRY_VERIFY_CB(WaitIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.idtype.type() == clues::item::WaitID::PID);
 			VERIFY(!sc.id_pgid);
 			VERIFY(!sc.id_pidfd);
@@ -519,7 +519,7 @@ const auto TESTS = std::array{
 			VERIFY(!sc.siginfo.info());
 			VERIFY(sc.options.options() == cosmos::WaitFlag::WAIT_FOR_EXITED);
 			VERIFY(!sc.rusage.usage());
-		}), EXIT_VERIFY_CB(WaitIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.siginfo.info().has_value());
 			const auto &info = *sc.siginfo.info();
@@ -532,8 +532,8 @@ const auto TESTS = std::array{
 			VERIFY(child_data.system_time.has_value());
 			VERIFY(!sc.rusage.usage());
 		})
-	},
-	TestSpec{SystemCallNr::WAITPID, Invokers{
+	),
+	make_spec<clues::WaitPIDSystemCall>(SystemCallNr::WAITPID, Invokers{
 			I386_ONLY(([]() {
 				if (const auto pid = plain_fork(); pid == 0) {
 					::_exit(10);
@@ -550,11 +550,11 @@ const auto TESTS = std::array{
 					syscall32(SyscallNr32::WAITPID, pid, status, WCONTINUED);
 				}
 			}))
-		}, ENTRY_VERIFY_CB(WaitPIDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(cosmos::to_integral(sc.pid.pid()) > 0);
 			VERIFY(!sc.wstatus.status());
 			VERIFY(sc.options.options() == cosmos::WaitFlag::WAIT_FOR_CONTINUED);
-		}), EXIT_VERIFY_CB(WaitPIDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(cosmos::to_integral(sc.event_pid.pid()) > 0);
 			VERIFY(sc.wstatus.status().has_value());
@@ -562,23 +562,23 @@ const auto TESTS = std::array{
 			VERIFY(status.exited());
 			VERIFY(status.status() == cosmos::ExitStatus{10});
 		})
-	},
-	TestSpec{SystemCallNr::PIDFD_OPEN, Invokers{
+	),
+	make_spec<clues::PIDFDOpenSystemCall>(SystemCallNr::PIDFD_OPEN, Invokers{
 			[]() {
 				syscall(SYS_pidfd_open, getppid(), PIDFD_NONBLOCK);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PIDFD_OPEN, getppid(), PIDFD_NONBLOCK);
 			}))
-		}, ENTRY_VERIFY_CB(PIDFDOpenSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.pid.pid() == cosmos::proc::get_own_pid());
 			VERIFY(sc.flags.flags() == cosmos::ProcessFile::OpenFlag::NONBLOCK);
-		}), EXIT_VERIFY_CB(PIDFDOpenSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
 		})
-	},
-	TestSpec{SystemCallNr::PIDFD_GETFD, Invokers{
+	),
+	make_spec<clues::PIDFDGetFDSystemCall>(SystemCallNr::PIDFD_GETFD, Invokers{
 			[]() {
 				pidfd_call_for_child([](int pidfd) {
 					int child_in = syscall(SYS_pidfd_getfd, pidfd, 0, 0);
@@ -591,16 +591,16 @@ const auto TESTS = std::array{
 					close(child_in);
 				});
 			}))
-		}, ENTRY_VERIFY_CB(PIDFDGetFDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.pidfd.fd() == FIRST_FD);
 			VERIFY(sc.targetfd.fd() == cosmos::FileNum{0});
 			VERIFY(sc.flags.flags().raw() == 0);
-		}), EXIT_VERIFY_CB(PIDFDGetFDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == SECOND_FD);
 		})
-	},
-	TestSpec{SystemCallNr::PIDFD_SEND_SIGNAL, Invokers{
+	),
+	make_spec<clues::PIDFDSendSignalSystemCall>(SystemCallNr::PIDFD_SEND_SIGNAL, Invokers{
 			[]() {
 				pidfd_call_for_child([](int pidfd) {
 					syscall(SYS_pidfd_send_signal, pidfd, SIGKILL, nullptr, 0);
@@ -612,15 +612,15 @@ const auto TESTS = std::array{
 							pidfd, SIGKILL, nullptr, 0);
 				});
 			}))
-		}, ENTRY_VERIFY_CB(PIDFDSendSignalSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.pidfd.fd() == FIRST_FD);
 			VERIFY(sc.sig.nr() == cosmos::SignalNr::KILL);
 			VERIFY(!sc.siginfo.info());
 			VERIFY(sc.flags.flags().raw() == 0);
-		}), EXIT_VERIFY_CB(PIDFDSendSignalSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	}
+	),
 };
 
 } // end ns

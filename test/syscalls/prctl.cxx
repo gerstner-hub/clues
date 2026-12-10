@@ -19,9 +19,9 @@ using clues::item::ProcessOp;
 #	define HAVE_EXCEPT_ADVISED
 #endif
 
-const auto TESTS = std::array{
+const std::vector<TestSpecPtr> TESTS{
 #ifdef COSMOS_X86
-	TestSpec{SystemCallNr::ARCH_PRCTL, Invokers{
+	make_spec<clues::ArchPrctlSystemCall>(SystemCallNr::ARCH_PRCTL, Invokers{
 			[]() {
 				// disable SET_CPUID instruction
 				syscall(SYS_arch_prctl, ARCH_SET_CPUID, 0);
@@ -29,17 +29,17 @@ const auto TESTS = std::array{
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::ARCH_PRCTL, ARCH_SET_CPUID, 0);
 			}))
-		}, ENTRY_VERIFY_CB(ArchPrctlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == clues::item::ArchOpParameter::Operation::SET_CPUID);
 			VERIFY_FALSE(sc.set_addr || sc.get_addr || sc.on_off_ret);
 			VERIFY(sc.on_off->value() == 0);
-		}), EXIT_VERIFY_CB(ArchPrctlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* either success or ENODEV is to be expected for this
 			 * test */
 			VERIFY(!sc.hasErrorCode() || *sc.error()->errorCode() == cosmos::Errno::NO_DEVICE);
 		})
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetSyscallUserDispatchSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				int8_t state = SYSCALL_DISPATCH_FILTER_ALLOW;
 				prctl(PR_SET_SYSCALL_USER_DISPATCH, PR_SYS_DISPATCH_ON, 0x1234, 0xff00, &state);
@@ -52,7 +52,7 @@ const auto TESTS = std::array{
 						PR_SYS_DISPATCH_ON, (uint32_t)0x1234, (uint32_t)0xff00, state);
 				prctl(PR_SET_SYSCALL_USER_DISPATCH, PR_SYS_DISPATCH_OFF);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetSyscallUserDispatchSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_SYSCALL_USER_DISPATCH);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -62,12 +62,12 @@ const auto TESTS = std::array{
 			VERIFY(sc.offset->ptr() == ForeignPtr{0x1234});
 			VERIFY(sc.size->value() == 0xff00);
 			VERIFY(sc.on_off_switch->ptr() != ForeignPtr::NO_POINTER);
-		}), EXIT_VERIFY_CB(prctl::SetSyscallUserDispatchSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_SYSCALL_USER_DISPATCH(DISPATCH_ON)"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetSyscallUserDispatchSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_SYSCALL_USER_DISPATCH, PR_SYS_DISPATCH_OFF, 0, 0, 0);
 			},
@@ -75,7 +75,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_SET_SYSCALL_USER_DISPATCH,
 						PR_SYS_DISPATCH_OFF, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetSyscallUserDispatchSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_SYSCALL_USER_DISPATCH);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -85,13 +85,13 @@ const auto TESTS = std::array{
 			VERIFY(!sc.offset);
 			VERIFY(!sc.size);
 			VERIFY(!sc.on_off_switch);
-		}), EXIT_VERIFY_CB(prctl::SetSyscallUserDispatchSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_SYSCALL_USER_DISPATCH(DISPATCH_OFF)"
-	},
+	),
 #endif
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{
 				[]() {
 				prctl(PR_SET_DUMPABLE, 1);
@@ -101,36 +101,36 @@ const auto TESTS = std::array{
 				prctl(PR_SET_DUMPABLE, 1);
 				syscall32(SyscallNr32::PRCTL, PR_GET_DUMPABLE);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_DUMPABLE);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.res);
 			VERIFY(sc.bool_res.has_value());
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.bool_res->value() == true);
 		}),
 		"GET_DUMPABLE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_DUMPABLE, 1);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_DUMPABLE, 1);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_DUMPABLE);
 			VERIFY(sc.bool_setting.has_value());
 			VERIFY(sc.bool_setting->value() == true);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"SET_DUMPABLE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_SET_KEEPCAPS, 1);
 				prctl(PR_GET_KEEPCAPS);
@@ -139,54 +139,54 @@ const auto TESTS = std::array{
 				prctl(PR_SET_KEEPCAPS, 1);
 				syscall32(SyscallNr32::PRCTL, PR_GET_KEEPCAPS);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_KEEPCAPS);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.res);
 			VERIFY(sc.bool_res.has_value());
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.bool_res->value() == true);
 		}),
 		"GET_KEEPCAPS"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_KEEPCAPS, 1);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_KEEPCAPS, 1);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_KEEPCAPS);
 			VERIFY(sc.bool_setting.has_value());
 			VERIFY(sc.bool_setting->value() == true);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"SET_KEEPCAPS"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_CHILD_SUBREAPER, 1);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_CHILD_SUBREAPER, 1);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_CHILD_SUBREAPER);
 			VERIFY(sc.bool_setting.has_value());
 			VERIFY(sc.bool_setting->value() == true);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"SET_CHILD_SUBREAPER"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetChildSubReaperSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				long reaper = 0;
 				prctl(PR_SET_CHILD_SUBREAPER, 1);
@@ -198,55 +198,55 @@ const auto TESTS = std::array{
 				prctl(PR_SET_CHILD_SUBREAPER, 1);
 				syscall32(SyscallNr32::PRCTL, PR_GET_CHILD_SUBREAPER, reaper);
 			}), IgnoreCalls{2})
-		}, ENTRY_VERIFY_CB(prctl::GetChildSubReaperSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_CHILD_SUBREAPER);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(sc.res.has_value());
-		}), EXIT_VERIFY_CB(prctl::GetChildSubReaperSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.is_subreaper.value() == 1);
 		}),
 		"GET_CHILD_SUBREAPER"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_GET_IO_FLUSHER);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_GET_IO_FLUSHER);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_IO_FLUSHER);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.res);
 			VERIFY(sc.bool_res.has_value());
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* this call requires special permissions */
 			(void)sc;
 		}),
 		"GET_IO_FLUSHER"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_IO_FLUSHER, 1);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_IO_FLUSHER, 1);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_IO_FLUSHER);
 			VERIFY(sc.bool_setting.has_value());
 			VERIFY(sc.bool_setting->value() == true);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			(void)sc;
 			/* this call requires special permissions */
 		}),
 		"SET_IO_FLUSHER"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::MemoryMapSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				/*
 				 * this is the same pattern for most of the other
@@ -260,7 +260,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_SET_MM,
 						PR_SET_MM_START_CODE, 0x1234);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::MemoryMapSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_MM);
 			VERIFY(sc.mm_op.operation() == clues::item::MemoryMapOp::START_CODE);
 			VERIFY(!sc.bool_setting.has_value());
@@ -272,13 +272,13 @@ const auto TESTS = std::array{
 			VERIFY(!sc.mm_struct_size);
 			VERIFY(sc.addr.has_value());
 			VERIFY(cosmos::to_integral(sc.addr->ptr()) == 0x1234);
-		}), EXIT_VERIFY_CB(prctl::MemoryMapSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			(void)sc;
 			/* this call requires special permissions */
 		}),
 		"SET_MM:START_CODE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::MemoryMapSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				/*
 				 * this passes a file descriptor instead of an address
@@ -289,7 +289,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_SET_MM,
 						PR_SET_MM_EXE_FILE, 3);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::MemoryMapSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_MM);
 			VERIFY(sc.mm_op.operation() == clues::item::MemoryMapOp::EXE_FILE);
 			VERIFY(!sc.bool_setting.has_value());
@@ -300,13 +300,13 @@ const auto TESTS = std::array{
 			VERIFY(!sc.mm_struct_size);
 			VERIFY(!sc.addr);
 			VERIFY(sc.exe_fd->fd() == cosmos::FileNum{3});
-		}), EXIT_VERIFY_CB(prctl::MemoryMapSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			(void)sc;
 			/* this call requires special permissions */
 		}),
 		"SET_MM:EXE_FILE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::MemoryMapSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				/*
 				 * this receives the expected struct size to an out
@@ -321,7 +321,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_SET_MM,
 						PR_SET_MM_MAP_SIZE, map_size, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::MemoryMapSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_MM);
 			VERIFY(sc.mm_op.operation() == clues::item::MemoryMapOp::MAP_SIZE);
 			VERIFY(!sc.bool_setting.has_value());
@@ -332,12 +332,12 @@ const auto TESTS = std::array{
 			VERIFY(!sc.exe_fd);
 			VERIFY(!sc.mm_struct_size);
 			VERIFY(sc.reported_size.has_value());
-		}), EXIT_VERIFY_CB(prctl::MemoryMapSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			if (sc.hasErrorCode() && sc.error()->errorCode() == cosmos::Errno::PERMISSION) {
 				/* when the kernel is built without CHECKPOINT_RESTORE
 				 * then EPERM is returned here.
 				 */
-				return true;
+				return;
 			}
 
 			VERIFY(sc.hasResultValue());
@@ -345,8 +345,8 @@ const auto TESTS = std::array{
 			VERIFY(map_size >= sizeof(prctl_mm_map));
 		}),
 		"SET_MM:MAP_SIZE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::MemoryMapSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				/* takes a struct containing all the memory mapping information */
 				prctl_mm_map map;
@@ -384,7 +384,7 @@ const auto TESTS = std::array{
 				map->exe_fd = 14;
 				syscall32(SyscallNr32::PRCTL, PR_SET_MM, PR_SET_MM_MAP, map, sizeof(*map), 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::MemoryMapSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_MM);
 			VERIFY(sc.mm_op.operation() == clues::item::MemoryMapOp::MAP);
 			VERIFY(!sc.bool_setting.has_value());
@@ -401,13 +401,13 @@ const auto TESTS = std::array{
 			 * struct to keep things brief */
 			VERIFY(map.start_code == 0x1234);
 			VERIFY(map.exe_fd == 14);
-		}), EXIT_VERIFY_CB(prctl::MemoryMapSystemCall, {
-			(void)sc;
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* this call requires elevated privileges to succeed */
+			(void)sc;
 		}),
 		"SET_MM:MAP"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::MachineCheckKillGetSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_MCE_KILL, PR_MCE_KILL_SET,
 						PR_MCE_KILL_EARLY, 0, 0);
@@ -419,19 +419,19 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL,
 						PR_MCE_KILL_GET, 0, 0, 0, 0);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(prctl::MachineCheckKillGetSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::MCE_KILL_GET);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.res);
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(prctl::MachineCheckKillGetSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.policy_res.policy() ==
 					clues::item::MachineCheckPolicy::KILL_EARLY);
 		}),
 		"MCE_KILL_GET"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::MachineCheckKillSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_MCE_KILL, PR_MCE_KILL_CLEAR, 0, 0, 0);
 			},
@@ -439,19 +439,19 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL,
 						PR_MCE_KILL, PR_MCE_KILL_CLEAR, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::MachineCheckKillSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::MCE_KILL);
 			VERIFY(sc.mce_kill_op.operation() ==
 					clues::item::MachineCheckOp::CLEAR);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(prctl::MachineCheckKillSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"MCE_KILL:CLEAR"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::MachineCheckKillSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_MCE_KILL, PR_MCE_KILL_SET, PR_MCE_KILL_EARLY, 0, 0);
 			},
@@ -460,7 +460,7 @@ const auto TESTS = std::array{
 						PR_MCE_KILL, PR_MCE_KILL_SET,
 						PR_MCE_KILL_EARLY, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::MachineCheckKillSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::MCE_KILL);
 			VERIFY(sc.mce_kill_op.operation() ==
 					clues::item::MachineCheckOp::SET);
@@ -469,12 +469,12 @@ const auto TESTS = std::array{
 			VERIFY(!sc.bool_res);
 			VERIFY(sc.policy->policy() ==
 					clues::item::MachineCheckPolicy::KILL_EARLY);
-		}), EXIT_VERIFY_CB(prctl::MachineCheckKillSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"MCE_KILL:SET"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::CapAmbientSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0);
 			},
@@ -484,19 +484,19 @@ const auto TESTS = std::array{
 						PR_CAP_AMBIENT_CLEAR_ALL,
 						0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::CapAmbientSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::CAP_AMBIENT);
 			VERIFY(sc.ambient_op.operation() == clues::item::AmbientCapOp::CLEAR_ALL);
 			VERIFY(!sc.cap);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(prctl::CapAmbientSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"CAP_AMBIENT:CLEAR_ALL"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::CapAmbientSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_LOWER, CAP_SYS_ADMIN, 0, 0);
 			},
@@ -506,7 +506,7 @@ const auto TESTS = std::array{
 						PR_CAP_AMBIENT_LOWER,
 						CAP_SYS_ADMIN, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::CapAmbientSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* CAP_AMBIENT_RAISE is mostly the same, only that
 			 * we're lacking permission to do it, so let's stick
 			 * to this single test case */
@@ -517,12 +517,12 @@ const auto TESTS = std::array{
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(prctl::CapAmbientSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"CAP_AMBIENT:LOWER"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::CapAmbientSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_IS_SET, CAP_NET_ADMIN, 0, 0);
 			},
@@ -532,7 +532,7 @@ const auto TESTS = std::array{
 						PR_CAP_AMBIENT_IS_SET,
 						CAP_NET_ADMIN, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::CapAmbientSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* CAP_AMBIENT_RAISE is mostly the same, only that
 			 * we're lacking permission to do it, so let's stick
 			 * to this single test case */
@@ -543,13 +543,13 @@ const auto TESTS = std::array{
 			VERIFY(!sc.res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(sc.bool_res.has_value());
-		}), EXIT_VERIFY_CB(prctl::CapAmbientSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.bool_res->value() == false);
 		}),
 		"CAP_AMBIENT:IS_SET"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::CapBSetSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_CAPBSET_READ, CAP_NET_ADMIN);
 			},
@@ -558,7 +558,7 @@ const auto TESTS = std::array{
 						PR_CAPBSET_READ,
 						CAP_NET_ADMIN, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::CapBSetSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* CAP_AMBIENT_RAISE is mostly the same, only that
 			 * we're lacking permission to do it, so let's stick
 			 * to this single test case */
@@ -567,13 +567,13 @@ const auto TESTS = std::array{
 			VERIFY(!sc.res);
 			VERIFY(!sc.bool_setting);
 			VERIFY(sc.bool_res.has_value());
-		}), EXIT_VERIFY_CB(prctl::CapBSetSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.bool_res->value() == true);
 		}),
 		"CAPBSET_READ"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::CapBSetSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_CAPBSET_DROP, CAP_NET_RAW);
 			},
@@ -582,7 +582,7 @@ const auto TESTS = std::array{
 						PR_CAPBSET_DROP,
 						CAP_NET_RAW, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::CapBSetSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			/* CAP_AMBIENT_RAISE is mostly the same, only that
 			 * we're lacking permission to do it, so let's stick
 			 * to this single test case */
@@ -591,13 +591,13 @@ const auto TESTS = std::array{
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.bool_res);
-		}), EXIT_VERIFY_CB(prctl::CapBSetSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			(void)sc;
 			/* this call requires special privileges to suceed */
 		}),
 		"CAPBSET_DROP"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::VirtualMemoryAttrSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				auto addr = mmap(NULL, 4096, PROT_READ|PROT_WRITE,
 						MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
@@ -616,7 +616,7 @@ const auto TESTS = std::array{
 						addr,
 						4096, name);
 			}), IgnoreCalls{2})
-		}, ENTRY_VERIFY_CB(prctl::VirtualMemoryAttrSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_VMA);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_setting);
@@ -627,14 +627,14 @@ const auto TESTS = std::array{
 			VERIFY(sc.size.value() == 4096);
 			VERIFY(sc.name.has_value());
 			VERIFY(*sc.name->data() == "testname");
-		}), EXIT_VERIFY_CB(prctl::VirtualMemoryAttrSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* this call can fail with EINVAL if kernel support is
 			 * lacking */
 			(void)sc;
 		}),
 		"PR_SET_VMA"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::NameSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_NAME, "testname");
 			},
@@ -644,19 +644,19 @@ const auto TESTS = std::array{
 						PR_SET_NAME,
 						name);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::NameSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_NAME);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.bool_res);
 			VERIFY(sc.name.has_value());
 			VERIFY(sc.name->data() == "testname");
-		}), EXIT_VERIFY_CB(prctl::NameSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_NAME"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::NameSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_SET_NAME, "testname");
 				char name[16];
@@ -672,19 +672,19 @@ const auto TESTS = std::array{
 						PR_GET_NAME,
 						outname);
 			}), IgnoreCalls{3})
-		}, ENTRY_VERIFY_CB(prctl::NameSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_NAME);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.bool_res);
 			VERIFY(sc.name.has_value());
-		}), EXIT_VERIFY_CB(prctl::NameSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.name->data() == "testname");
 		}),
 		"PR_GET_NAME"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0);
 			},
@@ -693,18 +693,18 @@ const auto TESTS = std::array{
 						PR_SET_NO_NEW_PRIVS,
 						1, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_NO_NEW_PRIVS);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(sc.bool_setting.has_value());
 			VERIFY(sc.bool_setting->value() == true);
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_NO_NEW_PRIVS"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::ParentDeathSignalSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_SET_PDEATHSIG, SIGSEGV, 0, 0, 0);
 				long sig = 0;
@@ -717,20 +717,20 @@ const auto TESTS = std::array{
 						PR_GET_PDEATHSIG,
 						sig, 0, 0, 0);
 			}), IgnoreCalls{2})
-		}, ENTRY_VERIFY_CB(prctl::ParentDeathSignalSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_PDEATHSIG);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.new_signal);
 			VERIFY(sc.cur_signal.has_value());
-		}), EXIT_VERIFY_CB(prctl::ParentDeathSignalSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.cur_signal->value() == cosmos::SignalNr::SEGV);
 		}),
 		"PR_GET_PDEATHSIG"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::ParentDeathSignalSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_PDEATHSIG, SIGSEGV, 0, 0, 0);
 			},
@@ -739,7 +739,7 @@ const auto TESTS = std::array{
 						PR_SET_PDEATHSIG,
 						SIGSEGV, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::ParentDeathSignalSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_PDEATHSIG);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -747,12 +747,12 @@ const auto TESTS = std::array{
 			VERIFY(!sc.cur_signal);
 			VERIFY(sc.new_signal.has_value());
 			VERIFY(sc.new_signal->nr() == cosmos::SignalNr::SEGV);
-		}), EXIT_VERIFY_CB(prctl::ParentDeathSignalSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_PDEATHSIG"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetPTracerSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_PTRACER, 1, 0, 0, 0);
 			},
@@ -761,44 +761,44 @@ const auto TESTS = std::array{
 						PR_SET_PTRACER,
 						1, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetPTracerSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_PTRACER);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(sc.pid.pid() == cosmos::ProcessID{1});
-		}), EXIT_VERIFY_CB(prctl::SetPTracerSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_PTRACER"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_GET_SECCOMP);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_GET_SECCOMP);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_SECCOMP);
 			VERIFY(!sc.res);
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(sc.int_res.has_value());
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.int_res->value() == 0);
 		}),
 		"PR_GET_SECCOMP"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetSecCompSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_SECCOMP, SECCOMP_MODE_STRICT);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_SECCOMP, SECCOMP_MODE_STRICT);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetSecCompSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_SECCOMP);
 			VERIFY(sc.res);
 			VERIFY(!sc.bool_res);
@@ -806,12 +806,12 @@ const auto TESTS = std::array{
 			VERIFY(!sc.int_res);
 			VERIFY(sc.mode.mode() == clues::item::SecCompMode::STRICT);
 			VERIFY(!sc.filter);
-		}), EXIT_VERIFY_CB(prctl::SetSecCompSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_SECCOMP(strict)"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetSecCompSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				struct sock_fprog prog{};
 				/*
@@ -831,7 +831,7 @@ const auto TESTS = std::array{
 				*filter = BPF_JUMP(BPF_JMP | BPF_JA, 10, 0, 0);
 				syscall32(SyscallNr32::PRCTL, PR_SET_SECCOMP, SECCOMP_MODE_FILTER, prog);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetSecCompSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_SECCOMP);
 			VERIFY(sc.res);
 			VERIFY(!sc.bool_res);
@@ -855,13 +855,13 @@ const auto TESTS = std::array{
 			VERIFY(filters.size() == 1);
 			const auto &filter = filters[0];
 			VERIFY(filter.k == 10);
-		}), EXIT_VERIFY_CB(prctl::SetSecCompSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* should fail with EINVAL */
 			VERIFY(sc.hasErrorCode());
 		}),
 		"PR_SET_SECCOMP(filter)"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetSecureBitsSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_SET_KEEPCAPS, 1);
 				prctl(PR_GET_SECUREBITS);
@@ -870,20 +870,20 @@ const auto TESTS = std::array{
 				prctl(PR_SET_KEEPCAPS, 1);
 				syscall32(SyscallNr32::PRCTL, PR_GET_SECUREBITS);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(prctl::GetSecureBitsSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_SECUREBITS);
 			VERIFY(!sc.res);
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(prctl::GetSecureBitsSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.bits.mask()[cosmos::SecureBit::KEEP_CAPS] == true);
 			VERIFY(sc.bits.mask().count() == 1);
 		}),
 		"PR_GET_SECUREBITS"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetSecureBitsSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_SECUREBITS, SECBIT_NOROOT|SECBIT_NOROOT_LOCKED);
 			},
@@ -891,7 +891,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_SET_SECUREBITS,
 						SECBIT_NOROOT|SECBIT_NOROOT_LOCKED);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetSecureBitsSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_SECUREBITS);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -900,13 +900,13 @@ const auto TESTS = std::array{
 			VERIFY(sc.bits.mask() == cosmos::SecureBits{
 					{cosmos::SecureBit::NOROOT,
 					cosmos::SecureBit::NOROOT_LOCKED}});
-		}), EXIT_VERIFY_CB(prctl::SetSecureBitsSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* this should fail due to lacking privs */
 			VERIFY(sc.hasErrorCode());
 		}),
 		"PR_SET_SECUREBITS"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetSpeculationControlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_SPECULATION_CTRL, PR_SPEC_INDIRECT_BRANCH, PR_SPEC_FORCE_DISABLE, 0, 0);
 			},
@@ -914,7 +914,7 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_SET_SPECULATION_CTRL,
 						PR_SPEC_INDIRECT_BRANCH, PR_SPEC_FORCE_DISABLE, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetSpeculationControlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_SPECULATION_CTRL);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -922,7 +922,7 @@ const auto TESTS = std::array{
 			VERIFY(!sc.int_res);
 			VERIFY(sc.misfeature.misfeature() == clues::item::SpeculationCtrlMisfeature::INDIRECT_BRANCH);
 			VERIFY(sc.setting.settings() == clues::item::SpeculationCtrlSetting::FORCE_DISABLE);
-		}), EXIT_VERIFY_CB(prctl::SetSpeculationControlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/*
 			 * on some environments this fails due to lacking
 			 * kernel support or smth.
@@ -933,8 +933,8 @@ const auto TESTS = std::array{
 
 		}),
 		"PR_SET_SPECULATION_CTRL"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetSpeculationControlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_SET_SPECULATION_CTRL, PR_SPEC_STORE_BYPASS, PR_SPEC_FORCE_DISABLE, 0, 0);
 				prctl(PR_GET_SPECULATION_CTRL, PR_SPEC_STORE_BYPASS, 0, 0, 0);
@@ -943,22 +943,22 @@ const auto TESTS = std::array{
 				prctl(PR_SET_SPECULATION_CTRL, PR_SPEC_STORE_BYPASS, PR_SPEC_FORCE_DISABLE, 0, 0);
 				syscall32(SyscallNr32::PRCTL, PR_GET_SPECULATION_CTRL, PR_SPEC_STORE_BYPASS, 0, 0, 0);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(prctl::GetSpeculationControlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_SPECULATION_CTRL);
 			VERIFY(!sc.res);
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
 			VERIFY(sc.misfeature.misfeature() == clues::item::SpeculationCtrlMisfeature::STORE_BYPASS);
-		}), EXIT_VERIFY_CB(prctl::GetSpeculationControlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			if (sc.hasResultValue() && test_ctx_flags["set-speculation-ctrl-worked"]) {
 				using clues::item::SpeculationCtrlSetting;
 				VERIFY(sc.setting.settings() == SpeculationCtrlSetting::Settings{SpeculationCtrlSetting::FORCE_DISABLE, SpeculationCtrlSetting::PRCTL});
 			}
 		}),
 		"PR_GET_SPECULATION_CTRL"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetTaggedAddrControlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_TAGGED_ADDR_CTRL, PR_TAGGED_ADDR_ENABLE, 0, 0, 0, 0);
 			},
@@ -966,14 +966,14 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_SET_TAGGED_ADDR_CTRL,
 						PR_TAGGED_ADDR_ENABLE, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetTaggedAddrControlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_TAGGED_ADDR_CTRL);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
 			VERIFY(sc.mode.mode() == clues::item::TaggedAddressControl::TAGGED_ADDR_ENABLE);
-		}), EXIT_VERIFY_CB(prctl::SetTaggedAddrControlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			test_ctx_flags["set-user-dispatch-worked"] = sc.hasResultValue();
 			if (sc.hasErrorCode()) {
 				/* when the kernel has no support for this
@@ -982,8 +982,8 @@ const auto TESTS = std::array{
 			}
 		}),
 		"PR_SET_TAGGED_ADDR_CTRL"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetTaggedAddrControlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_SET_TAGGED_ADDR_CTRL, PR_TAGGED_ADDR_ENABLE, 0, 0, 0, 0);
 				prctl(PR_GET_TAGGED_ADDR_CTRL, 0, 0, 0, 0);
@@ -993,13 +993,13 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::PRCTL, PR_GET_TAGGED_ADDR_CTRL,
 						0, 0, 0, 0);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(prctl::GetTaggedAddrControlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_TAGGED_ADDR_CTRL);
 			VERIFY(!sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(prctl::GetTaggedAddrControlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			if (test_ctx_flags["set-user-dispatch-worked"]) {
 				VERIFY(sc.hasResultValue());
 				VERIFY(sc.mode.mode() ==
@@ -1007,44 +1007,44 @@ const auto TESTS = std::array{
 			}
 		}),
 		"PR_GET_TAGGED_ADDR_CTRL"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_TASK_PERF_EVENTS_ENABLE);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_TASK_PERF_EVENTS_ENABLE);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::TASK_PERF_EVENTS_ENABLE);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_TASK_PERF_EVENTS_ENABLE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_TASK_PERF_EVENTS_DISABLE);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_TASK_PERF_EVENTS_DISABLE);
 			}))
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::TASK_PERF_EVENTS_DISABLE);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_TASK_PERF_EVENTS_DISABLE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetTHPDisableSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{[]() {
 				prctl(PR_SET_THP_DISABLE, 1, PR_THP_DISABLE_EXCEPT_ADVISED, 0, 0);
 				prctl(PR_GET_THP_DISABLE, 0, 0, 0, 0);
@@ -1053,13 +1053,13 @@ const auto TESTS = std::array{
 				prctl(PR_SET_THP_DISABLE, 1, PR_THP_DISABLE_EXCEPT_ADVISED, 0, 0);
 				syscall32(SyscallNr32::PRCTL, PR_GET_THP_DISABLE, 0, 0, 0, 0);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(prctl::GetTHPDisableSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_THP_DISABLE);
 			VERIFY(!sc.res);
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(prctl::GetTHPDisableSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 #ifdef HAVE_EXCEPT_ADVISED
 			VERIFY(sc.config.config() == clues::item::THPDisableState::DISABLED_EXCEPT_ADVISED);
@@ -1068,15 +1068,15 @@ const auto TESTS = std::array{
 #endif
 		}),
 		"PR_GET_THP_DISABLE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetTHPDisableSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_THP_DISABLE, 10, PR_THP_DISABLE_EXCEPT_ADVISED, 0, 0);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_THP_DISABLE, 1, PR_THP_DISABLE_EXCEPT_ADVISED, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetTHPDisableSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_THP_DISABLE);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -1089,19 +1089,19 @@ const auto TESTS = std::array{
 #else
 			VERIFY(sc.flags->flags().none());
 #endif
-		}), EXIT_VERIFY_CB(prctl::SetTHPDisableSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_GET_THP_DISABLE(thp_disable=true)"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetTHPDisableSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_THP_DISABLE, 0, 0, 0, 0);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_THP_DISABLE, 0, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetTHPDisableSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_THP_DISABLE);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -1109,12 +1109,12 @@ const auto TESTS = std::array{
 			VERIFY(!sc.int_res);
 			VERIFY(sc.thp_disable.value() == false);
 			VERIFY(!sc.flags);
-		}), EXIT_VERIFY_CB(prctl::SetTHPDisableSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_GET_THP_DISABLE(thp_disable=false)"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetTIDAddressSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				/* this prctl does not have a compat emulation call
 				 * for 32-bit on x86_64, thus the kernel will always
@@ -1129,14 +1129,14 @@ const auto TESTS = std::array{
 				auto ptr = alloc_struct32<int**>();
 				syscall32(SyscallNr32::PRCTL, PR_GET_TID_ADDRESS, ptr, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::GetTIDAddressSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_TID_ADDRESS);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
 			VERIFY(!sc.addr.value());
-		}), EXIT_VERIFY_CB(prctl::GetTIDAddressSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			if (sc.hasErrorCode()) {
 				/* when the kernel lacks
 				 * CONFIG_CHECKPOINT_RESTORE it returns EINVAL
@@ -1148,27 +1148,27 @@ const auto TESTS = std::array{
 			}
 		}),
 		"PR_GET_TID_ADDRESS"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetTimerSlackSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_TIMERSLACK, 500, 0, 0, 0);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_TIMERSLACK, 500, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetTimerSlackSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_TIMERSLACK);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(!sc.int_res);
 			VERIFY(sc.slack.value() == 500);
-		}), EXIT_VERIFY_CB(prctl::SetTimerSlackSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_TIMERSLACK"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::PrCtlSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{
 				[]() {
 				prctl(PR_SET_TIMERSLACK, 500, 0, 0, 0);
@@ -1178,56 +1178,56 @@ const auto TESTS = std::array{
 				prctl(PR_SET_TIMERSLACK, 500, 0, 0, 0);
 				syscall32(SyscallNr32::PRCTL, PR_GET_TIMERSLACK);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(PrCtlSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_TIMERSLACK);
 			VERIFY(!sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting.has_value());
 			VERIFY(sc.int_res.has_value());
-		}), EXIT_VERIFY_CB(PrCtlSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.int_res->value() == 500);
 		}),
 		"PR_GET_TIMERSLACK"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetTimingModeSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_TIMING, PR_TIMING_STATISTICAL);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_TIMING, PR_TIMING_STATISTICAL);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetTimingModeSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_TIMING);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.int_res);
 			VERIFY(sc.mode.mode() == clues::item::TimingMode::STATISTICAL);
-		}), EXIT_VERIFY_CB(prctl::SetTimingModeSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_TIMING"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetTimingModeSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_GET_TIMING);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_GET_TIMING);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::GetTimingModeSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_TIMING);
 			VERIFY(!sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(prctl::GetTimingModeSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.mode.mode() == clues::item::TimingMode::STATISTICAL);
 		}),
 		"PR_GET_TIMING"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetTSCAccessSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				int setting;
 				prctl(PR_GET_TSC, &setting);
@@ -1236,38 +1236,38 @@ const auto TESTS = std::array{
 				auto setting = alloc_struct32<int>();
 				syscall32(SyscallNr32::PRCTL, PR_GET_TSC, setting);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::GetTSCAccessSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_TSC);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(prctl::GetTSCAccessSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.access.access() == clues::item::TSCAccessPtr::ENABLE);
 		}),
 		"PR_GET_TSC"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetTSCAccessSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_TSC, PR_TSC_ENABLE);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_TSC, PR_TSC_ENABLE);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetTSCAccessSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_TSC);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.int_res);
 			VERIFY(sc.access.access() == clues::item::TSCAccess::ENABLE);
-		}), EXIT_VERIFY_CB(prctl::SetTSCAccessSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_TSC"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetMemDenyWriteExecSystemCall>(SystemCallNr::PRCTL, Invokers{
 			InvokerConfig{
 				[]() {
 					prctl(PR_SET_MDWE, PR_MDWE_REFUSE_EXEC_GAIN|PR_MDWE_NO_INHERIT, 0, 0, 0);
@@ -1277,28 +1277,28 @@ const auto TESTS = std::array{
 				prctl(PR_SET_MDWE, PR_MDWE_REFUSE_EXEC_GAIN|PR_MDWE_NO_INHERIT, 0, 0, 0);
 				syscall32(SyscallNr32::PRCTL, PR_GET_MDWE, 0, 0, 0, 0);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(prctl::GetMemDenyWriteExecSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_MDWE);
 			VERIFY(!sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.int_res);
-		}), EXIT_VERIFY_CB(prctl::GetMemDenyWriteExecSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			using enum clues::item::MemDenyWriteExecProtectionMask::Flag;
 			using Mask = clues::item::MemDenyWriteExecProtectionMask::Mask;
 			VERIFY(sc.mask.mask() == Mask{REFUSE_EXEC_GAIN, NO_INHERIT});
 		}),
 		"PR_GET_MDWE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::SetMemDenyWriteExecSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				prctl(PR_SET_MDWE, PR_MDWE_REFUSE_EXEC_GAIN|PR_MDWE_NO_INHERIT, 0, 0, 0);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::PRCTL, PR_SET_MDWE, PR_MDWE_REFUSE_EXEC_GAIN|PR_MDWE_NO_INHERIT, 0, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::SetMemDenyWriteExecSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::SET_MDWE);
 			VERIFY(sc.res.has_value());
 			VERIFY(!sc.bool_res);
@@ -1307,12 +1307,12 @@ const auto TESTS = std::array{
 			using enum clues::item::MemDenyWriteExecProtectionMask::Flag;
 			using Mask = clues::item::MemDenyWriteExecProtectionMask::Mask;
 			VERIFY(sc.mask.mask() == Mask{REFUSE_EXEC_GAIN, NO_INHERIT});
-		}), EXIT_VERIFY_CB(prctl::SetMemDenyWriteExecSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
 		"PR_SET_MDWE"
-	},
-	TestSpec{SystemCallNr::PRCTL, Invokers{
+	),
+	make_spec<clues::prctl::GetAuxVectorSystemCall>(SystemCallNr::PRCTL, Invokers{
 			[]() {
 				char buffer[2048];
 				prctl(PR_GET_AUXV, buffer, sizeof(buffer), 0, 0);
@@ -1321,14 +1321,14 @@ const auto TESTS = std::array{
 				auto buffer = alloc32<char*>(2048);
 				syscall32(SyscallNr32::PRCTL, PR_GET_AUXV, buffer, 2048, 0, 0);
 			}))
-		}, ENTRY_VERIFY_CB(prctl::GetAuxVectorSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.op.operation() == ProcessOp::GET_AUXV);
 			VERIFY(!sc.res.has_value());
 			VERIFY(!sc.bool_res);
 			VERIFY(!sc.bool_setting);
 			VERIFY(!sc.int_res);
 			VERIFY(sc.buffer_size.value() == 2048);
-		}), EXIT_VERIFY_CB(prctl::GetAuxVectorSystemCall, {
+		}), on_exit([](Tracee &tracee, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.filled_size.value() > 100 && sc.filled_size.value() < 20000);
 			/* fetch the full aux vector in case it was only
@@ -1345,7 +1345,7 @@ const auto TESTS = std::array{
 			std::cerr << "num aux entries: " << aux_map.size() << "\n";
 		}),
 		"PR_GET_AUXV"
-	},
+	),
 };
 
 } // end ns

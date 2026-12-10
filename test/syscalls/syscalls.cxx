@@ -14,7 +14,7 @@ namespace {
 
 using ABI = clues::ABI;
 
-bool verify_clock_nanosleep_entry(const clues::ClockNanoSleepSystemCall &sc) {
+void verify_clock_nanosleep_entry(const clues::ClockNanoSleepSystemCall &sc) {
 	VERIFY(sc.clockid.type() == cosmos::ClockType::MONOTONIC);
 	using enum clues::item::ClockNanoSleepFlags::Flag;
 	using Flags = clues::item::ClockNanoSleepFlags::Flags;
@@ -22,18 +22,16 @@ bool verify_clock_nanosleep_entry(const clues::ClockNanoSleepSystemCall &sc) {
 	const auto &sleep_time = *sc.time.spec();
 	VERIFY(sleep_time.tv_sec == 5);
 	VERIFY(sleep_time.tv_nsec == 500);
-	return true;
 }
 
-bool verify_clock_nanosleep_exit(const clues::ClockNanoSleepSystemCall &sc) {
+void verify_clock_nanosleep_exit(const clues::ClockNanoSleepSystemCall &sc) {
 	VERIFY(!sc.hasErrorCode());
 	/* remain is unused when TIMER_ABSTIME is passed or
 	 * no EINTR occurred. */
 	VERIFY(!sc.remaining.spec());
-	return true;
 }
 
-bool verify_futex_exit(const clues::FutexSystemCall &sc) {
+void verify_futex_exit(const clues::FutexSystemCall &sc) {
 	using FuxOp = clues::item::FutexOperation;
 	VERIFY(sc.operation.command() == FuxOp::Command::WAIT);
 	using enum FuxOp::Flag;
@@ -45,12 +43,11 @@ bool verify_futex_exit(const clues::FutexSystemCall &sc) {
 	const auto &ts = *sc.timeout->spec();
 	VERIFY(ts.tv_sec == 5);
 	VERIFY(ts.tv_nsec == 500);
-	return true;
 }
 
-const auto TESTS = std::array{
+const std::vector<TestSpecPtr> TESTS{
 #ifdef CLUES_HAVE_ALARM
-	TestSpec{SystemCallNr::ALARM, Invokers{
+	make_spec<clues::AlarmSystemCall>(SystemCallNr::ALARM, Invokers{
 			InvokerConfig{[]() {
 					/* make two calls so that we get a non-zero return
 					 * value */
@@ -61,14 +58,14 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::ALARM, 1234);
 				syscall32(SyscallNr32::ALARM, 4321);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(AlarmSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.seconds.value() == 4321);
-		}), EXIT_VERIFY_CB(AlarmSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.old_seconds.value() == 1234);
 		})
-	},
+	),
 #endif
-	TestSpec{SystemCallNr::BREAK, Invokers{
+	make_spec<clues::BreakSystemCall>(SystemCallNr::BREAK, Invokers{
 			[]() {
 				syscall(SYS_brk, 0x4711);
 			},
@@ -76,14 +73,14 @@ const auto TESTS = std::array{
 				/* on i386 BREAK is a different system call */
 				syscall32(SyscallNr32::BRK, 0x4711);
 			}))
-		}, ENTRY_VERIFY_CB(BreakSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.req_addr.ptr() == ForeignPtr{0x4711});
-		}), EXIT_VERIFY_CB(BreakSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(!sc.hasErrorCode());
 			VERIFY(sc.ret_addr.ptr() != ForeignPtr::NO_POINTER);
 		})
-	},
-	TestSpec{SystemCallNr::CLOCK_NANOSLEEP, Invokers{
+	),
+	make_spec<clues::ClockNanoSleepSystemCall>(SystemCallNr::CLOCK_NANOSLEEP, Invokers{
 			[]() {
 				canon_timespec ts;
 				ts.tv_sec = 5;
@@ -101,13 +98,13 @@ const auto TESTS = std::array{
 						TIMER_ABSTIME,
 						ts32, ts32);
 			}))
-		}, ENTRY_VERIFY_CB(ClockNanoSleepSystemCall, {
-			VERIFY(verify_clock_nanosleep_entry(sc));
-		}), EXIT_VERIFY_CB(ClockNanoSleepSystemCall, {
-			VERIFY(verify_clock_nanosleep_exit(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_clock_nanosleep_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_clock_nanosleep_exit(sc);
 		})
-	},
-	TestSpec{SystemCallNr::CLOCK_NANOSLEEP_TIME64, Invokers{
+	),
+	make_spec<clues::ClockNanoSleepSystemCall>(SystemCallNr::CLOCK_NANOSLEEP_TIME64, Invokers{
 			I386_ONLY(([]() {
 				struct timespec ts;
 				ts.tv_sec = 5;
@@ -121,27 +118,27 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::CLOCK_NANOSLEEP_TIME64,
 						CLOCK_MONOTONIC, TIMER_ABSTIME, ts, ts);
 			}))
-		}, ENTRY_VERIFY_CB(ClockNanoSleepSystemCall, {
-			VERIFY(verify_clock_nanosleep_entry(sc));
-		}), EXIT_VERIFY_CB(ClockNanoSleepSystemCall, {
-			VERIFY(verify_clock_nanosleep_exit(sc));
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_clock_nanosleep_entry(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_clock_nanosleep_exit(sc);
 		})
-	},
-	TestSpec{SystemCallNr::CLOSE, Invokers{
+	),
+	make_spec<clues::CloseSystemCall>(SystemCallNr::CLOSE, Invokers{
 			[]() {
 				close(2);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::CLOSE, 2);
 			}))
-		}, ENTRY_VERIFY_CB(CloseSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == cosmos::FileNum{2});
-		}), EXIT_VERIFY_CB(CloseSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
+	),
 	/* TODO cover more operations of futex() */
-	TestSpec{SystemCallNr::FUTEX, Invokers{
+	make_spec<clues::FutexSystemCall>(SystemCallNr::FUTEX, Invokers{
 			[]() {
 				uint32_t fux = 123;
 				canon_timespec ts;
@@ -156,16 +153,16 @@ const auto TESTS = std::array{
 				ts->tv_nsec = 500;
 				syscall32(SyscallNr32::FUTEX, fux, FUTEX_WAIT|FUTEX_CLOCK_REALTIME, 1, ts);
 			}))
-		}, ENTRY_VERIFY_CB(FutexSystemCall, {
-			VERIFY(verify_futex_exit(sc));
-		}), EXIT_VERIFY_CB(FutexSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_futex_exit(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* contrary to what the man page says, CLOCK_REALTIME
 			 * is _not_ supported (or not anymore) with
 			 * FUTEX_WAIT. Thus is returns ENOSYS. */
 			VERIFY(sc.hasErrorCode());
 		})
-	},
-	TestSpec{SystemCallNr::FUTEX_TIME64, Invokers{
+	),
+	make_spec<clues::FutexSystemCall>(SystemCallNr::FUTEX_TIME64, Invokers{
 			I386_ONLY(([]() {
 				uint32_t fux = 123;
 				struct timespec ts;
@@ -181,16 +178,16 @@ const auto TESTS = std::array{
 				syscall32(SyscallNr32::FUTEX_TIME64, fux,
 						FUTEX_WAIT|FUTEX_CLOCK_REALTIME, 1, ts);
 			}))
-		}, ENTRY_VERIFY_CB(FutexSystemCall, {
-			VERIFY(verify_futex_exit(sc));
-		}), EXIT_VERIFY_CB(FutexSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_futex_exit(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* contrary to what the man page says, CLOCK_REALTIME
 			 * is _not_ supported (or not anymore) with
 			 * FUTEX_WAIT. Thus is returns ENOSYS. */
 			VERIFY(sc.hasErrorCode());
 		})
-	},
-	TestSpec{SystemCallNr::GETRLIMIT, Invokers{
+	),
+	make_spec<clues::GetRlimitSystemCall>(SystemCallNr::GETRLIMIT, Invokers{
 			[]() {
 				struct rlimit lim;
 				syscall(SYS_getrlimit, RLIMIT_CORE, &lim);
@@ -199,15 +196,15 @@ const auto TESTS = std::array{
 				auto lim = alloc_struct32<clues::rlimit32>();
 				syscall32(SyscallNr32::GETRLIMIT, RLIMIT_CORE, lim);
 			}))
-		}, ENTRY_VERIFY_CB(GetRlimitSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.type.type() == cosmos::LimitType::CORE);
 			VERIFY(sc.limit.limit() == std::nullopt);
-		}), EXIT_VERIFY_CB(GetRlimitSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.limit.limit().has_value());
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::SETRLIMIT, Invokers{
+	),
+	make_spec<clues::SetRlimitSystemCall>(SystemCallNr::SETRLIMIT, Invokers{
 			[]() {
 #ifdef COSMOS_I386
 				clues::rlimit32 lim;
@@ -224,17 +221,17 @@ const auto TESTS = std::array{
 				lim->rlim_max = 10000;
 				syscall32(SyscallNr32::SETRLIMIT, RLIMIT_CORE, lim);
 			}))
-		}, ENTRY_VERIFY_CB(SetRlimitSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.type.type() == cosmos::LimitType::CORE);
 			VERIFY(sc.limit.limit().has_value());
 			const auto limspec = *sc.limit.limit();
 			VERIFY(limspec.getSoftLimit() == 1000);
 			VERIFY(limspec.getHardLimit() == 10000);
-		}), EXIT_VERIFY_CB(SetRlimitSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::PRLIMIT64, Invokers{
+	),
+	make_spec<clues::Prlimit64SystemCall>(SystemCallNr::PRLIMIT64, Invokers{
 			[]() {
 				struct rlimit old_lim;
 				struct rlimit new_lim;
@@ -249,7 +246,7 @@ const auto TESTS = std::array{
 				auto old_lim = alloc_struct32<struct rlimit>();
 				syscall32(SyscallNr32::PRLIMIT64, 0, RLIMIT_CORE, lim, old_lim);
 			}))
-		}, ENTRY_VERIFY_CB(Prlimit64SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.pid.pid() == cosmos::ProcessID::SELF);
 			VERIFY(sc.type.type() == cosmos::LimitType::CORE);
 			VERIFY(sc.limit.limit().has_value());
@@ -257,12 +254,12 @@ const auto TESTS = std::array{
 			VERIFY(newlim.getSoftLimit() == 1000);
 			VERIFY(newlim.getHardLimit() == 10000);
 			VERIFY(sc.old_limit.limit() == std::nullopt);
-		}), EXIT_VERIFY_CB(Prlimit64SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.old_limit.limit().has_value());
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::GET_ROBUST_LIST, Invokers{
+	),
+	make_spec<clues::GetRobustListSystemCall>(SystemCallNr::GET_ROBUST_LIST, Invokers{
 			[]() {
 				char buffer[65535];
 				size_t sizep = sizeof(buffer);
@@ -274,17 +271,17 @@ const auto TESTS = std::array{
 				*sizep = 65535;
 				syscall32(SyscallNr32::GET_ROBUST_LIST, 0, buffer, sizep);
 			}))
-		}, ENTRY_VERIFY_CB(GetRobustListSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.thread_id.tid() == cosmos::ThreadID::SELF);
 			using TraceePtr = decltype(sc.list_head.pointer());
 			VERIFY(sc.list_head.pointer() != TraceePtr::NO_POINTER);
 			VERIFY(sc.size_ptr.value() == 65535);
-		}), EXIT_VERIFY_CB(GetRobustListSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.size_ptr.value() != 65535);
 		})
-	},
-	TestSpec{SystemCallNr::SET_ROBUST_LIST, Invokers{
+	),
+	make_spec<clues::SetRobustListSystemCall>(SystemCallNr::SET_ROBUST_LIST, Invokers{
 			[]() {
 				char ch;
 				syscall(SYS_set_robust_list, &ch, 0);
@@ -293,24 +290,16 @@ const auto TESTS = std::array{
 				auto ch = alloc32<char*>(8);
 				syscall32(SyscallNr32::SET_ROBUST_LIST, ch, 0);
 			}))
-		}, ENTRY_VERIFY_CB(SetRobustListSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.list_head.ptr() != ForeignPtr::NO_POINTER);
 			VERIFY(sc.size.value() == 0);
-		}), EXIT_VERIFY_CB(SetRobustListSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* since we're applying a zero-size buffer here it
 			 * will fail with EINVAL */
 			VERIFY(sc.hasErrorCode());
 		})
-	/*
-	 * mmap() and mmap2() are especially problematic cases, because mmap()
-	 * on i386 is completely different from mmap() on other ABIs, while
-	 * mmap2() on i386 matches mmap() on other ABIs.
-	 *
-	 * This doesn't match our modeling very well. We need to create
-	 * dedicated TestSpecs for all possible variants to avoid conflicts.
-	 */
-	},
-	TestSpec{SystemCallNr::MMAP, Invokers{
+	),
+	make_spec<clues::MmapSystemCall>(SystemCallNr::MMAP, Invokers{
 			ABI64_ONLY(([]() {
 				/* pass offset explicitly as ULL literal constant,
 				 * otherwise I've observed garbage left over in the
@@ -320,7 +309,7 @@ const auto TESTS = std::array{
 						PROT_READ|PROT_WRITE,
 						MAP_PRIVATE|MAP_ANONYMOUS, -1, 0ULL);
 			}))
-		}, ENTRY_VERIFY_CB(MmapSystemCall, {
+		}, on_entry([](Tracee &, const clues::MmapSystemCall &sc) {
 			VERIFY(sc.hint.ptr() == ForeignPtr::NO_POINTER);
 			VERIFY(sc.length.value() == 1234);
 			using enum cosmos::mem::AccessFlag;
@@ -333,11 +322,11 @@ const auto TESTS = std::array{
 			VERIFY(sc.fd.fd() == cosmos::FileNum::INVALID);
 			VERIFY(sc.offset.valueAs<off_t>() == 0);
 			VERIFY(!sc.isOldMmap());
-		}), EXIT_VERIFY_CB(MmapSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::MMAP, Invokers{
+	),
+	make_spec<clues::MmapSystemCall>(SystemCallNr::MMAP, Invokers{
 			I386_ONLY(([]() {
 				clues::mmap_arg_struct args;
 				std::memset(&args, 0, sizeof(args));
@@ -356,7 +345,7 @@ const auto TESTS = std::array{
 				args->fd = -1;
 				syscall32(SyscallNr32::MMAP, args);
 			}), IgnoreCalls{1})
-		}, ENTRY_VERIFY_CB(MmapSystemCall, {
+		}, on_entry([](Tracee &, const clues::MmapSystemCall &sc) {
 			VERIFY(sc.isOldMmap());
 			const auto &args = *sc.old_args;
 			VERIFY(args.valid());
@@ -383,12 +372,12 @@ const auto TESTS = std::array{
 			VERIFY(sc.flags.flags() == MapFlags{ANONYMOUS});
 			VERIFY(sc.fd.fd() == cosmos::FileNum::INVALID);
 			VERIFY(sc.offset.valueAs<off_t>() == 0);
-		}), EXIT_VERIFY_CB(MmapSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		}),
-		"legacy",
-	},
-	TestSpec{SystemCallNr::MMAP2, Invokers{
+		"legacy"
+	),
+	make_spec<clues::MmapSystemCall>(SystemCallNr::MMAP2, Invokers{
 			I386_ONLY(([]() {
 				syscall(SYS_mmap2, nullptr, 1234,
 						PROT_READ|PROT_WRITE,
@@ -399,7 +388,7 @@ const auto TESTS = std::array{
 					1234, PROT_READ|PROT_WRITE,
 					MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 			}))
-		}, ENTRY_VERIFY_CB(MmapSystemCall, {
+		}, on_entry([](Tracee &, const clues::MmapSystemCall &sc) {
 			VERIFY(!sc.isOldMmap());
 			VERIFY(sc.hint.ptr() == ForeignPtr::NO_POINTER);
 			VERIFY(sc.length.value() == 1234);
@@ -412,11 +401,11 @@ const auto TESTS = std::array{
 			VERIFY(sc.flags.flags() == MapFlags{ANONYMOUS});
 			VERIFY(sc.fd.fd() == cosmos::FileNum::INVALID);
 			VERIFY(sc.offset.valueAs<off_t>() == 0);
-		}), EXIT_VERIFY_CB(MmapSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::MPROTECT, Invokers{
+	),
+	make_spec<clues::MprotectSystemCall>(SystemCallNr::MPROTECT, Invokers{
 			[]() {
 				auto mem = mmap(nullptr, 1024, PROT_READ, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 				mprotect(mem, 1024, PROT_READ|PROT_WRITE);
@@ -427,18 +416,18 @@ const auto TESTS = std::array{
 					MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 				syscall32(SyscallNr32::MPROTECT, mem, 1024, PROT_READ|PROT_WRITE);
 			}))
-		}, ENTRY_VERIFY_CB(MprotectSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.addr.ptr() != ForeignPtr::NO_POINTER);
 			VERIFY(sc.length.value() == 1024);
 			using enum cosmos::mem::AccessFlag;
 			using AccessFlags = cosmos::mem::AccessFlags;
 			VERIFY(sc.protection.prot() == AccessFlags{READ, WRITE});
 			VERIFY(sc.protection.prot() ==  AccessFlags{READ, WRITE});
-		}), EXIT_VERIFY_CB(MprotectSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::MUNMAP, Invokers{
+	),
+	make_spec<clues::MunmapSystemCall>(SystemCallNr::MUNMAP, Invokers{
 			[]() {
 				auto mem = mmap(nullptr, 1024, PROT_READ, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 				munmap(mem, 1024);
@@ -448,14 +437,14 @@ const auto TESTS = std::array{
 					1024, PROT_READ, MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
 				syscall32(SyscallNr32::MUNMAP, mem, 1024);
 			}))
-		},  ENTRY_VERIFY_CB(MunmapSystemCall, {
+		},  on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.addr.ptr() != ForeignPtr::NO_POINTER);
 			VERIFY(sc.length.value() == 1024);
-		}), EXIT_VERIFY_CB(MunmapSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::NANOSLEEP, Invokers{
+	),
+	make_spec<clues::NanoSleepSystemCall>(SystemCallNr::NANOSLEEP, Invokers{
 			[]() {
 				canon_timespec ts;
 				ts.tv_sec = 0;
@@ -468,16 +457,16 @@ const auto TESTS = std::array{
 				ts32->tv_nsec = 500;
 				syscall32(SyscallNr32::NANOSLEEP, ts32, ts32);
 			}))
-		}, ENTRY_VERIFY_CB(NanoSleepSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.req_time.asPtr() == sc.rem_time.asPtr());
 			const auto &ts = *sc.req_time.spec();
 			VERIFY(ts.tv_sec == 0);
 			VERIFY(ts.tv_nsec == 500);
-		}), EXIT_VERIFY_CB(NanoSleepSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::RSEQ, Invokers{
+	),
+	make_spec<clues::RSeqSystemCall>(SystemCallNr::RSEQ, Invokers{
 			[]() {
 				constexpr size_t RS_SIZE = 64;
 				struct rseq *rs = (struct rseq*)std::aligned_alloc(32, RS_SIZE);
@@ -500,11 +489,11 @@ const auto TESTS = std::array{
 				rs->mm_cid = 0;
 				syscall32(SyscallNr32::RSEQ, rs, RS_SIZE, 0, 0x12345678);
 			}))
-		}, ENTRY_VERIFY_CB(RSeqSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.rseq_len.value() == 64);
 			VERIFY(sc.flags.flags().raw() == 0);
 			VERIFY(sc.signature.value() == 0x12345678);
-		}), EXIT_VERIFY_CB(RSeqSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/*
 			 * re-registering a struct rseq actually doesn't work
 			 * without us knowing the existing registration done
@@ -513,8 +502,8 @@ const auto TESTS = std::array{
 			 */
 			VERIFY(sc.hasErrorCode());
 		})
-	},
-	TestSpec{SystemCallNr::SET_TID_ADDRESS, Invokers{
+	),
+	make_spec<clues::SetTIDAddressSystemCall>(SystemCallNr::SET_TID_ADDRESS, Invokers{
 				[]() {
 				int tptr;
 				syscall(SYS_set_tid_address, &tptr);
@@ -523,13 +512,13 @@ const auto TESTS = std::array{
 				auto tptr = alloc_struct32<int>();
 				syscall32(SyscallNr32::SET_TID_ADDRESS, tptr);
 			}))
-		}, ENTRY_VERIFY_CB(SetTIDAddressSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.address.ptr() != ForeignPtr::NO_POINTER);
-		}), EXIT_VERIFY_CB(SetTIDAddressSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.caller_tid.tid() != cosmos::ThreadID::INVALID);
 		})
-	}
+	),
 };
 
 } // end anon ns

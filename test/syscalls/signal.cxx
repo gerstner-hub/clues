@@ -13,19 +13,17 @@ void setup_sigset(sigset_t &ss) {
 	sigaddset(&ss, SIGUSR1);
 }
 
-bool verify_sigset(const cosmos::SigSet &ss, const bool usr2 = false) {
+void verify_sigset(const cosmos::SigSet &ss, const bool usr2 = false) {
 	if (
 		!ss.isSet(cosmos::signal::INTERRUPT) ||
 		!ss.isSet(cosmos::signal::USR1) ||
 		usr2 != ss.isSet(cosmos::signal::USR2)) {
-		return false;
+		throw VerificationError{"verify_sigset failed"};
 	}
-
-	return true;
 }
 
-const auto TESTS = std::array{
-	TestSpec{SystemCallNr::RT_SIGACTION, Invokers{
+const std::vector<TestSpecPtr> TESTS{
+	make_spec<clues::RtSigActionSystemCall>(SystemCallNr::RT_SIGACTION, Invokers{
 			[]() {
 				using sig_handler_t = void(*)(int);
 				struct sigaction act, oldact;
@@ -46,7 +44,7 @@ const auto TESTS = std::array{
 				act->flags = SA_RESTART|SA_RESETHAND;
 				syscall32(SyscallNr32::RT_SIGACTION, SIGUSR1, act, oldact, 8);
 			}))
-		}, ENTRY_VERIFY_CB(RtSigActionSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.signum.nr() == cosmos::signal::USR1.raw());
 			const auto &action = *sc.action.action();
 			VERIFY(action.raw()->sa_handler == (void*)0x1234);
@@ -59,12 +57,12 @@ const auto TESTS = std::array{
 			VERIFY(action.mask().isSet(cosmos::signal::CHILD));
 			VERIFY(sc.old_action.action() == std::nullopt);
 			VERIFY(sc.sigset_size.value() == 8);
-		}), EXIT_VERIFY_CB(RtSigActionSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.old_action.action().has_value());
 		})
-	},
-	TestSpec{SystemCallNr::SIGACTION, Invokers{
+	),
+	make_spec<clues::SigActionSystemCall>(SystemCallNr::SIGACTION, Invokers{
 			I386_ONLY(([]() {
 				clues::kernel_old_sigaction act, oldact;
 				cosmos::zero_object(act);
@@ -82,7 +80,7 @@ const auto TESTS = std::array{
 				act->flags = SA_RESTART|SA_RESETHAND;
 				syscall32(SyscallNr32::SIGACTION, SIGUSR1, act, oldact);
 			}))
-		}, ENTRY_VERIFY_CB(SigActionSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.signum.nr() == cosmos::signal::USR1.raw());
 			const auto &action = *sc.action.action();
 			VERIFY(action.raw()->sa_handler == (void*)0x1234);
@@ -94,12 +92,12 @@ const auto TESTS = std::array{
 			VERIFY(action.getFlags() == flags || action.getFlags() == flags + Flags{RESTORER});
 			VERIFY(action.mask().isSet(cosmos::signal::CHILD));
 			VERIFY(sc.old_action.action() == std::nullopt);
-		}), EXIT_VERIFY_CB(SigActionSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.old_action.action().has_value());
 		})
-	},
-	TestSpec{SystemCallNr::RT_SIGPROCMASK, Invokers{
+	),
+	make_spec<clues::RtSigProcMaskSystemCall>(SystemCallNr::RT_SIGPROCMASK, Invokers{
 			[]() {
 				sigset_t set, old;
 				sigemptyset(&set);
@@ -115,20 +113,20 @@ const auto TESTS = std::array{
 				sigaddset(set, SIGUSR1);
 				syscall32(SyscallNr32::RT_SIGPROCMASK, SIG_BLOCK, set, old, 8);
 			}))
-		}, ENTRY_VERIFY_CB(RtSigProcMaskSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.operation.op() == clues::item::SigSetOperation::Op::BLOCK);
 			const auto new_set = *sc.new_mask.sigset();
 
 			VERIFY(new_set.isSet(cosmos::signal::USR1));
 			VERIFY(sc.old_mask.sigset() == std::nullopt);
 			VERIFY(sc.sigset_size.value() == 8);
-		}), EXIT_VERIFY_CB(RtSigProcMaskSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			const auto old_set = *sc.old_mask.sigset();
 			VERIFY(!old_set.isSet(cosmos::signal::USR1));
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::SIGPROCMASK, Invokers{
+	),
+	make_spec<clues::SigProcMaskSystemCall>(SystemCallNr::SIGPROCMASK, Invokers{
 			I386_ONLY(([]() {
 				uint32_t set = 0, old;
 				set |= 1 << (SIGUSR1 - 1);
@@ -141,34 +139,34 @@ const auto TESTS = std::array{
 				*set |= 1 << (SIGUSR1 - 1);
 				syscall32(SyscallNr32::SIGPROCMASK, SIG_BLOCK, set, old);
 			}))
-		}, ENTRY_VERIFY_CB(SigProcMaskSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.operation.op() == clues::item::SigSetOperation::Op::BLOCK);
 			const auto new_set = *sc.new_mask.sigset();
 
 			VERIFY(new_set.isSet(cosmos::signal::USR1));
-		}), EXIT_VERIFY_CB(SigProcMaskSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			const auto old_set = *sc.old_mask.sigset();
 			VERIFY(!old_set.isSet(cosmos::signal::USR1));
 			VERIFY(sc.hasResultValue());
 		})
-	},
-	TestSpec{SystemCallNr::TGKILL, Invokers{
+	),
+	make_spec<clues::TgKillSystemCall>(SystemCallNr::TGKILL, Invokers{
 			[]() {
 				::tgkill(getpid(), gettid(), 0);
 			},
 			I386_CROSS_ABI(([]() {
 				syscall32(SyscallNr32::TGKILL, getpid(), gettid(), 0);
 			}))
-		}, ENTRY_VERIFY_CB(TgKillSystemCall, {
+		}, on_entry([](Tracee &tracee, const auto &sc) {
 			VERIFY(sc.thread_group.pid() == tracee.pid());
 			VERIFY(cosmos::as_pid(sc.thread_id.tid()) == tracee.pid());
 			VERIFY(sc.signum.nr() == cosmos::SignalNr::NONE);
-		}), EXIT_VERIFY_CB(TgKillSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 		})
-	},
+	),
 #ifdef SYS_signalfd
-	TestSpec{SystemCallNr::SIGNALFD, Invokers{
+	make_spec<clues::SignalFDSystemCall>(SystemCallNr::SIGNALFD, Invokers{
 			[]() {
 				sigset_t ss;
 				setup_sigset(ss);
@@ -180,18 +178,18 @@ const auto TESTS = std::array{
 				setup_sigset(*ss);
 				syscall32(SyscallNr32::SIGNALFD, -1, ss, 8);
 			}))
-		}, ENTRY_VERIFY_CB(SignalFDSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == cosmos::FileNum::INVALID);
 			const auto mask = *sc.mask.sigset();
-			VERIFY(verify_sigset(mask));
+			verify_sigset(mask);
 			VERIFY(sc.sigset_size.value() == 8);
-		}), EXIT_VERIFY_CB(SignalFDSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
 		})
-	},
+	),
 #endif
-	TestSpec{SystemCallNr::SIGNALFD4, Invokers{
+	make_spec<clues::SignalFD4SystemCall>(SystemCallNr::SIGNALFD4, Invokers{
 			[]() {
 				sigset_t ss;
 				setup_sigset(ss);
@@ -203,18 +201,18 @@ const auto TESTS = std::array{
 				setup_sigset(*ss);
 				syscall32(SyscallNr32::SIGNALFD4, -1, ss, 8, SFD_CLOEXEC);
 			}))
-		}, ENTRY_VERIFY_CB(SignalFD4SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == cosmos::FileNum::INVALID);
 			const auto mask = *sc.mask.sigset();
-			VERIFY(verify_sigset(mask));
+			verify_sigset(mask);
 			VERIFY(sc.sigset_size.value() == 8);
 			VERIFY(sc.flags.flags()[cosmos::SignalFD::Flag::CLOEXEC]);
-		}), EXIT_VERIFY_CB(SignalFD4SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
 		})
-	},
-	TestSpec{SystemCallNr::SIGNALFD4, Invokers{
+	),
+	make_spec<clues::SignalFD4SystemCall>(SystemCallNr::SIGNALFD4, Invokers{
 			InvokerConfig{
 				[]() {
 					sigset_t ss;
@@ -231,18 +229,18 @@ const auto TESTS = std::array{
 				sigaddset(ss, SIGUSR2);
 				fd = syscall32(SyscallNr32::SIGNALFD4, fd, ss, 8, 0);
 			}), IgnoreCalls{2})
-		}, ENTRY_VERIFY_CB(SignalFD4SystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.fd.fd() == FIRST_FD);
 			const auto mask = *sc.mask.sigset();
-			VERIFY(verify_sigset(mask, true));
+			verify_sigset(mask, true);
 			VERIFY(sc.sigset_size.value() == 8);
 			VERIFY(sc.flags.flags().none());
-		}), EXIT_VERIFY_CB(SignalFD4SystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.new_fd.fd() == FIRST_FD);
 		}),
 		"reconfig"
-	},
+	),
 };
 
 } // end ns

@@ -7,18 +7,17 @@
 namespace {
 
 /* common verify function for the three uname system calls */
-bool check_uname(const cosmos::Uname &uts) {
+void check_uname(const cosmos::Uname &uts) {
 	VERIFY(uts.sysName() == "Linux");
 	VERIFY(!uts.nodeName().empty());
 	VERIFY(!uts.release().empty());
 	VERIFY(!uts.version().empty());
 	VERIFY(!uts.machine().empty());
 	/* domainname can be empty */
-	return true;
 }
 
-const auto TESTS = std::array{
-	TestSpec{SystemCallNr::GETRANDOM, Invokers{
+const std::vector<TestSpecPtr> TESTS{
+	make_spec<clues::GetRandomSystemCall>(SystemCallNr::GETRANDOM, Invokers{
 			[]() {
 				uint8_t buf[16];
 				syscall(SYS_getrandom, buf, 16, GRND_NONBLOCK);
@@ -27,10 +26,10 @@ const auto TESTS = std::array{
 				const auto *buffer = alloc32<uint8_t*>(16);
 				syscall32(SyscallNr32::GETRANDOM, buffer, 16, GRND_NONBLOCK);
 			}))
-		}, ENTRY_VERIFY_CB(GetRandomSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			VERIFY(sc.count.value() == 16);
 			VERIFY(sc.flags.flags() == cosmos::GetRandomFlags{cosmos::GetRandomFlag::NONBLOCK});
-		}), EXIT_VERIFY_CB(GetRandomSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			/* we need to consider the situation that the kernel
 			 * couldn't provide all data or any at all. */
 			if (sc.hasResultValue()) {
@@ -39,8 +38,8 @@ const auto TESTS = std::array{
 				VERIFY(sc.error()->errorCode() == cosmos::Errno::AGAIN);
 			}
 		})
-	},
-	TestSpec{SystemCallNr::UNAME, Invokers{
+	),
+	make_spec<clues::UnameSystemCall>(SystemCallNr::UNAME, Invokers{
 			[]() {
 				struct utsname uts;
 				uname(&uts);
@@ -49,16 +48,16 @@ const auto TESTS = std::array{
 				auto uts = alloc_struct32<struct utsname>();
 				syscall32(SyscallNr32::UNAME, uts);
 			}))
-		}, ENTRY_VERIFY_CB(UnameSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			// only output parameters
 			(void)sc;
-		}), EXIT_VERIFY_CB(UnameSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
-			VERIFY(check_uname(*sc.utsname.uname()));
-		}),
-	},
-	TestSpec{SystemCallNr::OLDUNAME, Invokers{
+			check_uname(*sc.utsname.uname());
+		})
+	),
+	make_spec<clues::UnameSystemCall>(SystemCallNr::OLDUNAME, Invokers{
 			I386_ONLY(([]() {
 				/* use the current utsname struct, it is big enough */
 				struct utsname uts;
@@ -69,16 +68,16 @@ const auto TESTS = std::array{
 				auto uts = alloc_struct32<struct utsname>();
 				syscall32(SyscallNr32::OLDUNAME, uts);
 			}))
-		}, ENTRY_VERIFY_CB(UnameSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			// only output parameters
 			(void)sc;
-		}), EXIT_VERIFY_CB(UnameSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
-			VERIFY(check_uname(*sc.utsname.uname()));
+			check_uname(*sc.utsname.uname());
 		})
-	},
-	TestSpec{SystemCallNr::OLDOLDUNAME, Invokers{
+	),
+	make_spec<clues::UnameSystemCall>(SystemCallNr::OLDOLDUNAME, Invokers{
 			I386_ONLY(([]() {
 				/* use the current utsname struct, it is big enough */
 				struct utsname uts;
@@ -89,15 +88,15 @@ const auto TESTS = std::array{
 				auto uts = alloc_struct32<struct utsname>();
 				syscall32(SyscallNr32::OLDOLDUNAME, uts);
 			}))
-		}, ENTRY_VERIFY_CB(UnameSystemCall, {
+		}, on_entry([](Tracee &, const auto &sc) {
 			// only output parameters
 			(void)sc;
-		}), EXIT_VERIFY_CB(UnameSystemCall, {
+		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
 			VERIFY(sc.utsname.uname());
-			VERIFY(check_uname(*sc.utsname.uname()));
+			check_uname(*sc.utsname.uname());
 		})
-	},
+	),
 };
 
 } // end ns
