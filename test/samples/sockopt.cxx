@@ -10,22 +10,24 @@
 #include <linux/filter.h>
 #include <linux/socket.h>
 
+#include <cosmos/compiler.hxx>
 #include <cosmos/net/network.hxx>
 #include <clues/items/sockopt.hxx>
 #include "../utils/types.hxx"
 
 namespace {
 
-int set_int_opt(int sock, const int level, const int name, const int val) {
-	return ::setsockopt(sock, level, name, &val, sizeof(val));
-}
-
-int set_sock_int_opt(int sock, const int name, const int val) {
-	return set_int_opt(sock, SOL_SOCKET, name, val);
-}
+#ifdef COSMOS_I386
+bool avoid_socketcall = false;
+#endif
 
 template <typename T>
 int set_opt(int sock, const int level, const int name, const T &val) {
+#ifdef COSMOS_I386
+	if (avoid_socketcall) {
+		return ::syscall(SYS_setsockopt, sock, level, name, &val, sizeof(val));
+	}
+#endif
 	return ::setsockopt(sock, level, name, &val, sizeof(val));
 }
 
@@ -34,8 +36,19 @@ int set_sock_opt(int sock, const int name, const T &val) {
 	return set_opt(sock, SOL_SOCKET, name, val);
 }
 
+int set_sock_int_opt(int sock, const int name, const int val) {
+	return set_sock_opt(sock, name, val);
+}
+
 template <typename T>
 std::pair<int, int> get_opt(int sock, const int level, const int name, T &val) {
+#ifdef COSMOS_I386
+	if (avoid_socketcall) {
+		socklen_t len = sizeof(val);
+		auto ret = ::syscall(SYS_getsockopt, sock, level, name, &val, &len);
+		return std::make_pair(ret, len);
+	}
+#endif
 	socklen_t len = sizeof(val);
 	auto ret = ::getsockopt(sock, level, name, &val, &len);
 	return std::make_pair(ret, len);
@@ -48,8 +61,10 @@ std::pair<int, int> get_sock_opt(int sock, const int name, T &val) {
 
 std::pair<int, int> get_int_opt(int sock, const int level, const int name) {
 	int val;
-	socklen_t len = sizeof(val);
-	auto ret = ::getsockopt(sock, level, name, &val, &len);
+	auto [ret, len] = get_opt(sock, level, name, val);
+	if (ret != 0) {
+		val = 0;
+	}
 
 	return std::make_pair(ret, val);
 }
@@ -129,7 +144,7 @@ void sol_socket() {
 	get_sock_opt(s, SO_LINGER, lng);
 
 	int unix_socks[2];
-	socketpair(AF_UNIX, SOCK_STREAM, 0, unix_socks);
+	socketpair(AF_UNIX, SOCK_DGRAM, 0, unix_socks);
 
 	struct ucred creds;
 	get_sock_opt(unix_socks[0], SO_PEERCRED, creds);
@@ -197,12 +212,25 @@ void sol_socket() {
 	set_sock_opt(s, SO_TIMESTAMPING_OLD, SOF_TIMESTAMPING_RAW_HARDWARE);
 
 	close(s);
+	/* this is for testing a proper `int` (non-bool) option */
+	set_sock_int_opt(unix_socks[0], SO_PEEK_OFF, 13);
+	get_sock_int_opt(unix_socks[0], SO_PEEK_OFF);
 	close(unix_socks[0]);
 	close(unix_socks[1]);
 }
 
 } // end ns
 
-int main() {
+int main(const int argc, const char **argv) {
+#ifdef COSMOS_I386
+	if (argc == 2) {
+		if (std::string{argv[1]} == "--avoid-socketcall") {
+			avoid_socketcall = true;
+		}
+	}
+#else
+	(void)argc;
+	(void)argv;
+#endif
 	sol_socket();
 }

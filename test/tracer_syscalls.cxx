@@ -560,6 +560,12 @@ const std::vector<TestSpec> TEST_SPECS{
 	TestSpec{"socket", "socketpair", {
 		R"(socketpair\(domain=AF_UNIX, type=0x1 \(SOCK_STREAM\), prot=0, sv=\[3, 4\]\) = 0 \(success\))",
 	}},
+	TestSpec{{"sockopt", "--avoid-socketcall"}, "getsockopt,setsockopt", {
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → \[0\], optlen={addr} → \[4\]\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → \[1\], optlen=4\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen=4\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen={addr} → [4]\) = 0 \(success\))",
+	}},
 #ifdef COSMOS_I386
 	TestSpec{"socket", "socketcall", {
 		R"(socketcall\(call=SYS_SOCKET, args=\{domain=AF_INET6, type=0x2 \(SOCK_DGRAM\), prot=IPPROTO_UDP\}\) = 3 \(fd\))",
@@ -580,6 +586,12 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(socketcall\(call=SYS_RECVMSG, args=\{sockfd={fd}, msg=\{msg_name=\{family=AF_UNIX, path="@testsocket"\}, msg_namelen=110 → 14, msg_iov=\[\{iov_base={addr} → \["test message"\], iov_len=1024\}\], msg_iovlen=1, msg_control=\[\{cmsg_len=12, cmsg_level=SOL_SOCKET, cmsg_type=SCM_CREDENTIALS, cmsg_data=\{pid={pid}, uid={uid}, gid={gid}\}\}\], msg_controllen=1024 → 24, msg_flags=0x0 \(\)\}, flags=0x4000 \(MSG_NOSIGNAL\)\}\) = 12 \(read\))",
 		R"(socketcall\(call=SYS_SENDMMSG, args=\{sockfd={fd}, msgvec=\[\{msg_hdr=\{msg_name=\{family=AF_UNIX, path="@sendsocket"\}, msg_namelen=14, msg_iov=\[\{iov_base={addr} → ["1: test message 1"], iov_len=17\}]\, msg_iovlen=1, msg_control=NULL, msg_controllen=0, msg_flags=0x0 \(\)\}, msg_len=17\}, \{msg_hdr=\{msg_name=NULL, msg_namelen=0, msg_iov=\[\{iov_base={addr} → \["2: test message 2"\], iov_len=17\}\], msg_iovlen=1, msg_control=NULL, msg_controllen=0, msg_flags=0x0 \(\)\}, msg_len=17\}\], num_msgs=2, flags=0x4000 \(MSG_NOSIGNAL\)\}\) = 2 \(num_updated\))",
 		R"(socketcall\(call=SYS_RECVMMSG, args=\{sockfd={fd}, msgvec=\[\{msg_hdr=\{msg_name=\{family=AF_UNIX, path="@testsocket"\}, msg_namelen=110 → 14, msg_iov=\[\{iov_base={addr} → \["1: test message 1"\], iov_len=1024\}\], msg_iovlen=1, msg_control=\[\{cmsg_len=12, cmsg_level=SOL_SOCKET, cmsg_type=SCM_CREDENTIALS, cmsg_data=\{pid={pid}, uid={uid}, gid={gid}\}\}\]\, msg_controllen=1024 → 24, msg_flags=24\}, msg_len=17\}, \{msg_hdr=\{msg_name=NULL, msg_namelen=0, msg_iov=\[\{iov_base={addr} → \["2: test message 2"\], iov_len=1024\}\], msg_iovlen=1, msg_control=NULL, msg_controllen=0, msg_flags=0\}, msg_len=17\}\], num_msgs=2, flags=0x4000 \(MSG_NOSIGNAL\), timeout=\{10s, 0ns\} → left: \{{decimal}s, {decimal}ns\}\}\) = 2 \(num_received\))",
+	}},
+	TestSpec{"sockopt", "socketcall", {
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → [0], optlen={addr} → [4]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → [1], optlen=4\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen=4\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen={addr} → [4]\}\) = 0 \(success\))",
 	}},
 	TestSpec{"getids", "getuid32", {
 		R"(getuid32\(\) = [0-9]+)"
