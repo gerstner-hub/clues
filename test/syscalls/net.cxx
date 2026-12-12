@@ -31,6 +31,7 @@ constexpr auto RECV_BUF_LEN = 1024;
 
 namespace testvalues {
 	constexpr int PEEK_OFF = 13;
+	std::string DEV{"lo"};
 }
 
 void check_socket_entry(const clues::SocketSystemCall &sc) {
@@ -650,12 +651,12 @@ void do_receive_unix(SocketCB cb) {
  * overload of the libc wrappers to force use of getsockopt()/setsockopt()
  * instead of socketcall on I386.
  */
-void getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen) {
-	::syscall(SYS_getsockopt, sockfd, level, optname, optval, optlen);
+int getsockopt(int sockfd, int level, int optname, void *optval, socklen_t *optlen) {
+	return ::syscall(SYS_getsockopt, sockfd, level, optname, optval, optlen);
 }
 
-void setsockopt(int sockfd, int level, int optname, void *optval, socklen_t optlen) {
-	::syscall(SYS_setsockopt, sockfd, level, optname, optval, optlen);
+int setsockopt(int sockfd, int level, int optname, void *optval, socklen_t optlen) {
+	return ::syscall(SYS_setsockopt, sockfd, level, optname, optval, optlen);
 }
 
 void accept_conn(SocketCB cb) {
@@ -1593,6 +1594,7 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
 		}), on_exit([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
+			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.optval.value() == 1);
 		}),
 		"bool"
@@ -1618,6 +1620,7 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
 		}), on_exit([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
+			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.optval.value() == 1);
 		}),
 		"getsockopt(bool)"
@@ -1640,6 +1643,7 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
 		}), on_exit([](Tracee &, const auto &sc) {
 			verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
+			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.optval.value() == 1);
 		}),
 		"bool"
@@ -1662,6 +1666,7 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
 		}), on_exit([](Tracee &, const auto &sc) {
 			verify_setsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
+			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.optval.value() == 1);
 		}),
 		"setsockopt(bool)"
@@ -1688,6 +1693,7 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
 		}), on_exit([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
+			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
 		}),
 		"int"
@@ -1736,6 +1742,7 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
 		}), on_exit([](Tracee &, const auto &sc) {
 			verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
+			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
 		}),
 		"int"
@@ -1758,9 +1765,118 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
 		}), on_exit([](Tracee &, const auto &sc) {
 			verify_setsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
+			VERIFY(sc.hasResultValue());
 			VERIFY(*sc.optval.value() == testvalues::PEEK_OFF);
 		}),
 		"setsockopt(int)"
+	),
+	/* string */
+	make_spec<clues::GetStringSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE,
+						testvalues::DEV.data(), testvalues::DEV.size()) != 0) {
+					return;
+				}
+				char out[IFNAMSIZ];
+				socklen_t len = IFNAMSIZ;
+				getsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, out, &len);
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				auto dev = alloc_struct32<char[IFNAMSIZ]>();
+				auto len = alloc_struct32<socklen_t>();
+				*len = sizeof(*dev);
+				if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE,
+						testvalues::DEV.data(), testvalues::DEV.size()) != 0) {
+					return;
+				}
+				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, dev, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, IFNAMSIZ);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, testvalues::DEV.size() + 1);
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.optval.data() == testvalues::DEV);
+		}),
+		"string"
+	),
+	make_spec<clues::SocketCall_GetStringSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE,
+						testvalues::DEV.data(), testvalues::DEV.size()) != 0) {
+					return;
+				}
+				char out[IFNAMSIZ];
+				socklen_t len = IFNAMSIZ;
+				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, out, &len);
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE,
+						testvalues::DEV.data(), testvalues::DEV.size()) != 0) {
+					return;
+				}
+				auto val = alloc_struct32<char[IFNAMSIZ]>();
+				auto len = alloc_struct32<socklen_t>();
+				*len = IFNAMSIZ;
+				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, val, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, IFNAMSIZ);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, testvalues::DEV.size() + 1);
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.optval.data() == testvalues::DEV);
+		}),
+		"getsockopt(string)"
+	),
+	make_spec<clues::SetStringSockOptSystemCall>(SystemCallNr::SETSOCKOPT, Invokers{
+			[]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE,
+						testvalues::DEV.data(), testvalues::DEV.size());
+			},
+			I386_CROSS_ABI(([]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				auto val = alloc_struct32<char[IFNAMSIZ]>();
+				std::memcpy(val, testvalues::DEV.data(), testvalues::DEV.size() + 1);
+				int len = testvalues::DEV.size();
+				syscall32(SyscallNr32::SETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE,
+						val, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, testvalues::DEV.size());
+			VERIFY(sc.optval.data() == testvalues::DEV);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, testvalues::DEV.size());
+			VERIFY(sc.hasResultValue());
+		}),
+		"string"
+	),
+	make_spec<clues::SocketCall_SetStringSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
+				socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, 
+						testvalues::DEV.data(), testvalues::DEV.size());
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
+				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+				auto val = alloc_struct32<char[IFNAMSIZ]>();
+				std::memcpy(val, testvalues::DEV.data(), testvalues::DEV.size() + 1);
+				int len = testvalues::DEV.size();
+				socketcall32(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, val, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, testvalues::DEV.size());
+			VERIFY(sc.optval.data() == testvalues::DEV);
+		}), on_exit([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, testvalues::DEV.size());
+			VERIFY(sc.hasResultValue());
+		}),
+		"setsockopt(string)"
 	),
 };
 

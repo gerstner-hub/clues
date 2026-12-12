@@ -565,6 +565,8 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → \[1\], optlen=4\) = 0 \(success\))",
 		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen=4\) = 0 \(success\))",
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen={addr} → [4]\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen=3\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen={addr}: [16] → [3]\) = 0 \(success\))",
 	}},
 #ifdef COSMOS_I386
 	TestSpec{"socket", "socketcall", {
@@ -592,6 +594,8 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → [1], optlen=4\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen=4\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen={addr} → [4]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen=3\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen={addr}: [16] → [3]\}\) = 0 \(success\))",
 	}},
 	TestSpec{"getids", "getuid32", {
 		R"(getuid32\(\) = [0-9]+)"

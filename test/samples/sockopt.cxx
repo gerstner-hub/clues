@@ -96,13 +96,10 @@ void sol_socket() {
 	set_sock_int_opt(s,  SO_PRIORITY, 20);
 	get_sock_int_opt(s, SO_PRIORITY);
 
-	std::string stropt;
-	stropt = "lo";
-	setsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, stropt.c_str(), stropt.size());
+	set_sock_opt(s, SO_BINDTODEVICE, "lo");
 
-	stropt.resize(IFNAMSIZ);
-	len = stropt.size();
-	getsockopt(s, SOL_SOCKET, SO_BINDTODEVICE, stropt.data(), &len);
+	char ifname[IFNAMSIZ];
+	get_sock_opt(s, SO_BINDTODEVICE, ifname);
 
 	const auto loopback_index = cosmos::net::name_to_index("lo");
 
