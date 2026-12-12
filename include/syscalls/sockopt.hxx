@@ -225,9 +225,9 @@ DEF_SET_SOCK_OPT_TYPE(String,
  **/
 DEF_SET_SOCK_OPT_TYPE(ClassicBPF, item::ClassicBPFSockOpt,);
 
-/// GetFilterSockOptSystemCall ~eturns a previously installed BPF program.
+/// GetFilterSockOptSystemCall returns a previously installed BPF program.
 /**
- * This is the GET counterpart to AttachFilterSockOptSystemCall.
+ * This is the GET counterpart to SetClassicBPFSockOptSystemCall.
  **/
 DEF_GET_SOCK_OPT_TYPE(Filter, item::GetFilterSocktOpt,);
 

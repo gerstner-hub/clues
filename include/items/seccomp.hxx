@@ -55,7 +55,11 @@ protected: // data
 
 /// A pointer to a `struct sock_fprog` containing a range of `struct sock_filter`.
 /**
- * This is currently only used with the prctl::SetSecCompSystemCall.
+ * This is used with:
+ *
+ * - prctl::SetSecCompSystemCall.
+ * - item::ClassicBPFSockOpt
+ * - item::GetFilterSockOpt
  **/
 class CLUES_API FilterProg :
 		public PointerValue {
