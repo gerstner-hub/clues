@@ -1,6 +1,10 @@
 #pragma once
 
+// C
 #include <stdint.h>
+
+// clues
+#include <clues/private/kernel/types.hxx>
 
 namespace clues {
 
@@ -10,7 +14,7 @@ extern "C" {
 struct sock_fprog32 {
 	unsigned short len;
 	// 32-bit pointer
-	uint32_t filter;
+	compat_uptr_t filter;
 };
 
 } // end extern
