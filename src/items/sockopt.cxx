@@ -6,6 +6,7 @@
 #include <clues/items/time.hxx>
 #include <clues/logger.hxx>
 #include <clues/macros.h>
+#include <clues/private/kernel/filter.hxx>
 #include <clues/private/utils.hxx>
 #include <clues/syscalls/sockopt.hxx>
 #include <clues/Tracee.hxx>
@@ -207,7 +208,9 @@ void ClassicBPFSockOpt::processData(const Tracee &proc) {
 	m_prog.reset();
 	m_filters.clear();
 
-	if (m_optlen.value() < int(sizeof(struct sock_fprog))) {
+	const auto fprog_size = m_call->isNativeABI() ? sizeof(struct sock_fprog) : sizeof(sock_fprog32);
+
+	if (m_optlen.value() < (int)fprog_size) {
 		return;
 	}
 
