@@ -212,7 +212,7 @@ DEF_GET_SOCK_OPT_TYPE(String,
  **/
 DEF_SET_SOCK_OPT_TYPE(String,
 		item::StringBuffer,
-		ItemCfg(ItemType::PARAM_OUT, "optval", "const char*"));
+		ItemCfg(ItemType::PARAM_IN, "optval", "const char*"));
 
 /// SetClassicBPFSockOptSystemCall installs a BPF program on a socket.
 /**
