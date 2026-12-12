@@ -134,6 +134,10 @@ public: // functions
 		return is_32bit_emulation_abi(abi());
 	}
 
+	bool isNativeABI() const {
+		return !is32BitEmulationABI();
+	}
+
 	/// Returns the name of the given system call or "<unknown>" if unknown.
 	/**
 	 * The returned string has static storage duration.
