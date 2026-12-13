@@ -113,10 +113,10 @@ void sol_socket() {
 	fprog.filter = &filter;
 
 	/*
-	 * note that attaching a filter is not allowed on TCP (SOCK_DGRAM)
+	 * note that attaching a filter is not allowed on TCP (SOCK_STREAM)
 	 * sockets without CAP_NET_ADMIN.
 	 */
-	setsockopt(s, SOL_SOCKET, SO_ATTACH_FILTER, &fprog, sizeof(fprog));
+	set_sock_opt(s, SO_ATTACH_FILTER, fprog);
 	fprog.len = 1;
 	len = 1; // number of socket filter entries available for output
 	getsockopt(s, SOL_SOCKET, SO_GET_FILTER, &filter, &len);

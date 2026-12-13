@@ -563,10 +563,11 @@ const std::vector<TestSpec> TEST_SPECS{
 	TestSpec{{"sockopt", "--avoid-socketcall"}, "getsockopt,setsockopt", {
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → \[0\], optlen={addr} → \[4\]\) = 0 \(success\))",
 		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → \[1\], optlen=4\) = 0 \(success\))",
-		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen=4\) = 0 \(success\))",
-		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen={addr} → [4]\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → \[13\], optlen=4\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → \[13\], optlen={addr} → \[4\]\) = 0 \(success\))",
 		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen=3\) = 0 \(success\))",
-		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen={addr}: [16] → [3]\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen={addr}: \[16\] → \[3\]\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_ATTACH_FILTER, filter=\{len=1, filter={addr} → \[\{code=0x0006, jt=0, jf=0, k=0x0\}\]\}, optlen=16\) = 0 \(success\))",
 	}},
 #ifdef COSMOS_I386
 	TestSpec{"socket", "socketcall", {
@@ -590,12 +591,13 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(socketcall\(call=SYS_RECVMMSG, args=\{sockfd={fd}, msgvec=\[\{msg_hdr=\{msg_name=\{family=AF_UNIX, path="@testsocket"\}, msg_namelen=110 → 14, msg_iov=\[\{iov_base={addr} → \["1: test message 1"\], iov_len=1024\}\], msg_iovlen=1, msg_control=\[\{cmsg_len=12, cmsg_level=SOL_SOCKET, cmsg_type=SCM_CREDENTIALS, cmsg_data=\{pid={pid}, uid={uid}, gid={gid}\}\}\]\, msg_controllen=1024 → 24, msg_flags=24\}, msg_len=17\}, \{msg_hdr=\{msg_name=NULL, msg_namelen=0, msg_iov=\[\{iov_base={addr} → \["2: test message 2"\], iov_len=1024\}\], msg_iovlen=1, msg_control=NULL, msg_controllen=0, msg_flags=0\}, msg_len=17\}\], num_msgs=2, flags=0x4000 \(MSG_NOSIGNAL\), timeout=\{10s, 0ns\} → left: \{{decimal}s, {decimal}ns\}\}\) = 2 \(num_received\))",
 	}},
 	TestSpec{"sockopt", "socketcall", {
-		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → [0], optlen={addr} → [4]\}\) = 0 \(success\))",
-		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → [1], optlen=4\}\) = 0 \(success\))",
-		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen=4\}\) = 0 \(success\))",
-		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → [13], optlen={addr} → [4]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → \[0\], optlen={addr} → \[4\]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BROADCAST, optval={addr} → \[1\], optlen=4\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → \[13\], optlen=4\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEEK_OFF, optval={addr} → \[13\], optlen={addr} → \[4\]\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen=3\}\) = 0 \(success\))",
-		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen={addr}: [16] → [3]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen={addr}: \[16\] → \[3\]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_ATTACH_FILTER, optval=\{len=1, filter={addr} → \[\{code=0x0006, jt=0, jf=0, k=0x0\}\]\}, optlen=8\}\) = 0 \(success\))",
 	}},
 	TestSpec{"getids", "getuid32", {
 		R"(getuid32\(\) = [0-9]+)"
