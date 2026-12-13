@@ -722,7 +722,7 @@ void verify_setsockopt(const clues::SetSockOptSystemCall &sc, int level, int opt
 	VERIFY(sc.optlen.value() == (int)len);
 }
 
-void sockopt_attach_filter(const bool use_socketcall = false) {
+int sockopt_attach_filter(const bool use_socketcall = false) {
 	int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	struct sock_fprog fprog;
 	fprog.len = 1;
@@ -739,10 +739,12 @@ void sockopt_attach_filter(const bool use_socketcall = false) {
 	} else {
 		setsockopt(s, SOL_SOCKET, SO_ATTACH_FILTER, &fprog, sizeof(fprog));
 	}
+
+	return s;
 }
 
 #ifdef COSMOS_X86_64
-void sockopt_attach_filter32(const bool use_socketcall = false) {
+int sockopt_attach_filter32(const bool use_socketcall = false) {
 	int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 	auto fprog = alloc_struct32<clues::sock_fprog32>();
 	auto filter = alloc_struct32<struct sock_filter>();
@@ -757,15 +759,50 @@ void sockopt_attach_filter32(const bool use_socketcall = false) {
 		syscall32(SyscallNr32::SETSOCKOPT, s, SOL_SOCKET, SO_ATTACH_FILTER,
 				fprog, sizeof(*fprog));
 	}
+
+	return s;
 }
 #endif
 
-void sockopt_verify_filter(const clues::SetClassicBPFSockOptSystemCall &sc) {
+template <typename SC>
+void sockopt_verify_filter(const SC &sc) {
 	VERIFY(sc.optval.prog() != nullptr);
 	VERIFY(sc.optval.prog()->len == 1);
 	VERIFY(sc.optval.filters().size() == 1);
 	VERIFY(std::memcmp(&sc.optval.filters()[0],
 				&testvalues::FILTER, sizeof(testvalues::FILTER)) == 0);
+}
+
+void sockopt_get_filter(int s, const bool use_socketcall = false) {
+	struct sock_filter filter;
+	socklen_t len = 1;
+
+	if (use_socketcall) {
+#ifdef COSMOS_I386
+		socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, &filter, &len);
+#endif
+	} else {
+		getsockopt(s, SOL_SOCKET, SO_GET_FILTER, (void*)&filter, &len);
+	}
+}
+
+#ifdef COSMOS_X86_64
+void sockopt_get_filter32(int s, const bool use_socketcall = false) {
+	auto filter = alloc_struct32<struct sock_filter>();
+	auto len = alloc_struct32<socklen_t>();
+	*len = 1;
+
+	if (use_socketcall) {
+		socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, filter, len);
+	} else {
+		syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, filter, len);
+	}
+}
+#endif
+
+void sockopt_verify_unfilled_filter(const clues::GetFilterSockOptSystemCall &sc) {
+	VERIFY(sc.optval.prog() != nullptr);
+	VERIFY(sc.optval.filters().size() == 0);
 }
 
 const std::vector<TestSpecPtr> TESTS{
@@ -1940,7 +1977,7 @@ const std::vector<TestSpecPtr> TESTS{
 		}),
 		"struct fprog*"
 	),
-	make_spec<clues::SetClassicBPFSockOptSystemCall>(SystemCallNr::SOCKETCALL, Invokers{
+	make_spec<clues::SocketCall_SetClassicBPFSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
 			I386_ONLY(([]() {
 				sockopt_attach_filter(true);
 			}), IgnoreCalls{1})
@@ -1953,6 +1990,42 @@ const std::vector<TestSpecPtr> TESTS{
 			VERIFY(sc.hasResultValue());
 		}),
 		"setsockopt(struct fprog*)"
+	),
+	make_spec<clues::GetFilterSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				auto s = sockopt_attach_filter();
+				sockopt_get_filter(s);
+			},
+			I386_CROSS_ABI(([]() {
+				auto s = sockopt_attach_filter();
+				sockopt_get_filter32(s);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_GET_FILTER, 1);
+			sockopt_verify_unfilled_filter(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			sockopt_verify_filter(sc);
+		}),
+		"struct fprog*"
+	),
+	make_spec<clues::SocketCall_GetFilterSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				auto s = sockopt_attach_filter();
+				sockopt_get_filter(s, true);
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
+				auto s = sockopt_attach_filter();
+				sockopt_get_filter32(s, true);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_GET_FILTER, 1);
+			sockopt_verify_unfilled_filter(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			sockopt_verify_filter(sc);
+		}),
+		"getsockopt(struct fprog*)"
 	),
 };
 

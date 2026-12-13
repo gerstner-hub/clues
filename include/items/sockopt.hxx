@@ -380,6 +380,9 @@ protected: // data
  *
  * To hide this additional complexity we're synthesizing a `struct fprog` here
  * for users of libclues based on the `FilterProg` base class.
+ *
+ * On system call entry the synthesized `struct fprog` can already be
+ * accessed, but the pointers to the `filters()` vector will yet be empty.
  **/
 class GetFilterSocktOpt :
 		public FilterProg {

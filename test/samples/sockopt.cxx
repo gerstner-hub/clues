@@ -41,22 +41,23 @@ int set_sock_int_opt(int sock, const int name, const int val) {
 }
 
 template <typename T>
-std::pair<int, int> get_opt(int sock, const int level, const int name, T &val) {
+std::pair<int, int> get_opt(int sock, const int level, const int name, T &val,
+		std::optional<socklen_t> _len = {}) {
 #ifdef COSMOS_I386
 	if (avoid_socketcall) {
-		socklen_t len = sizeof(val);
+		socklen_t len = _len ? *_len : sizeof(val);
 		auto ret = ::syscall(SYS_getsockopt, sock, level, name, &val, &len);
 		return std::make_pair(ret, len);
 	}
 #endif
-	socklen_t len = sizeof(val);
+	socklen_t len = _len ? *_len : sizeof(val);
 	auto ret = ::getsockopt(sock, level, name, &val, &len);
 	return std::make_pair(ret, len);
 }
 
 template <typename T>
-std::pair<int, int> get_sock_opt(int sock, const int name, T &val) {
-	return get_opt(sock, SOL_SOCKET, name, val);
+std::pair<int, int> get_sock_opt(int sock, const int name, T &val, std::optional<socklen_t> len = {}) {
+	return get_opt(sock, SOL_SOCKET, name, val, len);
 }
 
 std::pair<int, int> get_int_opt(int sock, const int level, const int name) {
@@ -119,7 +120,7 @@ void sol_socket() {
 	set_sock_opt(s, SO_ATTACH_FILTER, fprog);
 	fprog.len = 1;
 	len = 1; // number of socket filter entries available for output
-	getsockopt(s, SOL_SOCKET, SO_GET_FILTER, &filter, &len);
+	get_sock_opt(s, SO_GET_FILTER, filter, len);
 
 	set_sock_int_opt(s, SO_ATTACH_BPF, 10);
 	get_sock_int_opt(s, SO_ATTACH_BPF);
