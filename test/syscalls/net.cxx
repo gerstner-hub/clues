@@ -2027,6 +2027,49 @@ const std::vector<TestSpecPtr> TESTS{
 		}),
 		"getsockopt(struct fprog*)"
 	),
+	make_spec<clues::GetDomainSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				int domain;
+				socklen_t len = sizeof(domain);
+				getsockopt(s, SOL_SOCKET, SO_DOMAIN, &domain, &len);
+			},
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto domain = alloc_struct32<int>();
+				auto len = alloc_scalar32<socklen_t>(sizeof(*domain));
+				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN,
+						domain, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_DOMAIN, sizeof(int));
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.optval.value() == clues::item::SocketDomain::INET);
+		}),
+		"SocketDomain"
+	),
+	make_spec<clues::SocketCall_GetDomainSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				int domain;
+				socklen_t len = sizeof(domain);
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN, &domain, &len);
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto domain = alloc_struct32<int>();
+				auto len = alloc_scalar32<socklen_t>(sizeof(*domain));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN, domain, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_DOMAIN, sizeof(int));
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.optval.value() == clues::item::SocketDomain::INET);
+		}),
+		"getsockopt(SocketDomain)"
+	),
 };
 
 } // end anon ns

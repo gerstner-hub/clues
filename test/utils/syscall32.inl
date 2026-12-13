@@ -126,6 +126,16 @@ T alloc32(size_t bytes) {
 }
 
 template <typename T>
+T* alloc_scalar32(std::optional<T> init) {
+	auto ret = alloc32<T*>(sizeof(T));
+	if (init) {
+		*ret = *init;
+	}
+
+	return ret;
+}
+
+template <typename T>
 T* alloc_struct32() {
 	return alloc32<T*>(sizeof(T));
 }
