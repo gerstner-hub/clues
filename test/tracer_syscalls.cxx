@@ -570,6 +570,7 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_ATTACH_FILTER, filter=\{len=1, filter={addr} → \[\{code=0x0006, jt=0, jf=0, k=0x0\}\]\}, optlen=16\) = 0 \(success\))",
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_GET_FILTER, filter=\{len=1, filter={addr} → \[\{code=0x0006, jt=0, jf=0, k=0x0\}\]\}, optlen={addr} → \[1\]\) = 0 \(success\))",
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_DOMAIN, domain={addr} → [AF_INET], optlen={addr} → [4]\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_TYPE, type={addr} → [SOCK_DGRAM], optlen={addr} → [4]\) = 0 \(success\))",
 	}},
 #ifdef COSMOS_I386
 	TestSpec{"socket", "socketcall", {
@@ -601,7 +602,8 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_BINDTODEVICE, optval="lo", optlen={addr}: \[16\] → \[3\]\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_ATTACH_FILTER, optval=\{len=1, filter={addr} → \[\{code=0x0006, jt=0, jf=0, k=0x0\}\]\}, optlen=8\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_GET_FILTER, optval=\{len=1, filter={addr} → \[\{code=0x0006, jt=0, jf=0, k=0x0\}\]\}, optlen={addr} → \[1\]\}\) = 0 \(success\))",
-		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_DOMAIN, optval={addr} → [AF_INET], optlen={addr} → [4]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_DOMAIN, optval={addr} → \[AF_INET\], optlen={addr} → \[4\]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_TYPE, optval={addr} → [SOCK_DGRAM], optlen={addr} → \[4\]\}\) = 0 \(success\))",
 	}},
 	TestSpec{"getids", "getuid32", {
 		R"(getuid32\(\) = [0-9]+)"
