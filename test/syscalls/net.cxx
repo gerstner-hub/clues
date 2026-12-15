@@ -2113,6 +2113,55 @@ const std::vector<TestSpecPtr> TESTS{
 		}),
 		"getsockopt(SocketType)"
 	),
+	make_spec<clues::GetProtocolSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				int prot;
+				socklen_t len = sizeof(prot);
+				getsockopt(s, SOL_SOCKET, SO_PROTOCOL, &prot, &len);
+			},
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto prot = alloc_struct32<int>();
+				auto len = alloc_scalar32<socklen_t>(sizeof(*prot));
+				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL,
+						prot, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_PROTOCOL, sizeof(int));
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			const auto prot = sc.optval.prot();
+			using IPProtocol = clues::item::SocketProtocol::IPProtocol;
+			VERIFY(std::holds_alternative<IPProtocol>(prot));
+			VERIFY(std::get<IPProtocol>(prot) == IPProtocol::UDP);
+		}),
+		"SocketProtocol"
+	),
+	make_spec<clues::SocketCall_GetProtocolSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				int prot;
+				socklen_t len = sizeof(prot);
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL, &prot, &len);
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto prot = alloc_struct32<int>();
+				auto len = alloc_scalar32<socklen_t>(sizeof(*prot));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL, prot, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_PROTOCOL, sizeof(int));
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			const auto prot = sc.optval.prot();
+			using IPProtocol = clues::item::SocketProtocol::IPProtocol;
+			VERIFY(std::holds_alternative<IPProtocol>(prot));
+			VERIFY(std::get<IPProtocol>(prot) == IPProtocol::UDP);
+		}),
+		"getsockopt(SocketProtocol)"
+	),
 	make_spec<clues::GetErrorSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
 			[]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
