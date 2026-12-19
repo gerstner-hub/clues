@@ -34,6 +34,10 @@ namespace testvalues {
 	constexpr int PEEK_OFF = 13;
 	std::string DEV{"lo"};
 	struct sock_filter FILTER = BPF_STMT(BPF_RET | BPF_K, 0);
+	constexpr struct linger LINGER {
+		.l_onoff = true,
+		.l_linger = 50
+	};
 }
 
 void check_socket_entry(const clues::SocketSystemCall &sc) {
@@ -2204,6 +2208,65 @@ const std::vector<TestSpecPtr> TESTS{
 			VERIFY(sc.optval.value() == cosmos::Errno::NO_ERROR);
 		}),
 		"getsockopt(errno)"
+	),
+	make_spec<clues::GetLingerSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_LINGER,
+						&testvalues::LINGER, sizeof(testvalues::LINGER));
+				struct linger li;
+				socklen_t len = sizeof(li);
+				getsockopt(s, SOL_SOCKET, SO_LINGER, (void*)&li, &len);
+			},
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_LINGER,
+						&testvalues::LINGER, sizeof(testvalues::LINGER));
+				auto linger = alloc_struct32<struct linger>();
+				auto len = alloc_scalar32<socklen_t>(sizeof(*linger));
+				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_LINGER,
+						linger, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_LINGER, sizeof(struct linger));
+			VERIFY(!sc.optval.linger());
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.optval.linger());
+			const auto& ling = *sc.optval.linger();
+			VERIFY(ling.isEnabled() == true);
+			VERIFY(ling.time() == std::chrono::seconds{testvalues::LINGER.l_linger});
+		}),
+		"struct linger"
+	),
+	make_spec<clues::SocketCall_GetLingerSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_LINGER,
+						(void*)&testvalues::LINGER, sizeof(testvalues::LINGER));
+				struct linger li;
+				socklen_t len = sizeof(li);
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_LINGER, &li, &len);
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_LINGER,
+						&testvalues::LINGER, sizeof(testvalues::LINGER));
+				auto li = alloc_struct32<struct linger>();
+				auto len = alloc_scalar32<socklen_t>(sizeof(*li));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_LINGER, li, len);
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_LINGER, sizeof(struct linger));
+			VERIFY(!sc.optval.linger());
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			VERIFY(sc.optval.linger());
+			const auto& ling = *sc.optval.linger();
+			VERIFY(ling.isEnabled() == true);
+			VERIFY(ling.time() == std::chrono::seconds{testvalues::LINGER.l_linger});
+		}),
+		"getsockopt(struct linger)"
 	),
 };
 
