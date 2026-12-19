@@ -38,6 +38,32 @@ namespace testvalues {
 		.l_onoff = true,
 		.l_linger = 50
 	};
+	socklen_t socklen;
+#ifdef COSMOS_X86_64
+	auto socklen32 = alloc_scalar32<socklen_t>();
+#endif
+}
+
+void set_socklen(socklen_t val) {
+#ifdef COSMOS_X86_64
+	if (test_32bit_cross_abi) {
+		*testvalues::socklen32 = val;
+	}
+#endif
+	testvalues::socklen = val;
+}
+
+socklen_t* get_socklen_ptr() {
+#ifdef COSMOS_X86_64
+	if (test_32bit_cross_abi) {
+		return testvalues::socklen32;
+	}
+#endif
+	return &testvalues::socklen;
+}
+
+socklen_t get_socklen() {
+	return *get_socklen_ptr();
 }
 
 void check_socket_entry(const clues::SocketSystemCall &sc) {
@@ -671,16 +697,15 @@ void accept_conn(SocketCB cb) {
 	ip4.sin_family = AF_INET;
 	ip4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 	ip4.sin_port = 0;
-	socklen_t len = sizeof(ip4);
+	set_socklen(sizeof(ip4));
 
 	if (bind(sock, (sockaddr*)&ip4, sizeof(ip4)) == 0) {
 		listen(sock, 15);
-		syscall(SYS_getsockname, sock, (sockaddr*)&ip4, &len);
+		syscall(SYS_getsockname, sock, (sockaddr*)&ip4, get_socklen_ptr());
 	}
 
 	int client = socket(AF_INET, SOCK_STREAM|SOCK_NONBLOCK, 0);
 	if (connect(client, (sockaddr*)&ip4, sizeof(ip4)) < 0) {
-		len = sizeof(ip4);
 		cb(sock);
 	}
 }
@@ -779,27 +804,26 @@ void sockopt_verify_filter(const SC &sc) {
 
 void sockopt_get_filter(int s, const bool use_socketcall = false) {
 	struct sock_filter filter;
-	socklen_t len = 1;
+	set_socklen(1);
 
 	if (use_socketcall) {
 #ifdef COSMOS_I386
-		socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, &filter, &len);
+		socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, &filter, get_socklen_ptr());
 #endif
 	} else {
-		getsockopt(s, SOL_SOCKET, SO_GET_FILTER, (void*)&filter, &len);
+		getsockopt(s, SOL_SOCKET, SO_GET_FILTER, (void*)&filter, get_socklen_ptr());
 	}
 }
 
 #ifdef COSMOS_X86_64
 void sockopt_get_filter32(int s, const bool use_socketcall = false) {
 	auto filter = alloc_struct32<struct sock_filter>();
-	auto len = alloc_struct32<socklen_t>();
-	*len = 1;
+	set_socklen(1);
 
 	if (use_socketcall) {
-		socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, filter, len);
+		socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, filter, get_socklen_ptr());
 	} else {
-		syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, filter, len);
+		syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_GET_FILTER, filter, get_socklen_ptr());
 	}
 }
 #endif
@@ -1022,9 +1046,9 @@ const std::vector<TestSpecPtr> TESTS{
 			ABI64_ONLY(([]() {
 				accept_conn([](int sock) {
 					struct sockaddr_in addr;
-					socklen_t len = sizeof(addr);
+					set_socklen(sizeof(addr));
 					syscall(SYS_accept, sock,
-							(sockaddr*)&addr, &len);
+							(sockaddr*)&addr, get_socklen_ptr());
 				});
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
@@ -1038,18 +1062,18 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				accept_conn([](int sock) {
 					struct sockaddr_in addr;
-					socklen_t len = sizeof(addr);
+					set_socklen(sizeof(addr));
 					syscall(SYS_accept4, sock,
-							(sockaddr*)&addr, &len,
+							(sockaddr*)&addr, get_socklen_ptr(),
 							SOCK_CLOEXEC);
 				});
 			},
 			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					auto addr = alloc_struct32<sockaddr_in>();
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(*addr);
-					syscall32(SyscallNr32::ACCEPT4, sock, addr, len, SOCK_CLOEXEC);
+					set_socklen(sizeof(*addr));
+					syscall32(SyscallNr32::ACCEPT4, sock, addr,
+							get_socklen_ptr(), SOCK_CLOEXEC);
 				});
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
@@ -1065,18 +1089,17 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				accept_conn([](int sock) {
 					struct sockaddr_in addr;
-					socklen_t len = sizeof(addr);
-					socketcall(SYS_ACCEPT, sock, &addr, &len);
+					set_socklen(sizeof(addr));
+					socketcall(SYS_ACCEPT, sock, &addr, get_socklen_ptr());
 				});
 			}), IgnoreCalls{6})
 			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					auto addr = alloc_struct32<sockaddr_in>();
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(*addr);
-					socketcall32(SYS_ACCEPT, sock, addr, len);
+					set_socklen(sizeof(*addr));
+					socketcall32(SYS_ACCEPT, sock, addr, get_socklen_ptr());
 				});
-			}), IgnoreCalls{9})
+			}), IgnoreCalls{8})
 		}, on_entry([](Tracee &, const auto &sc) {
 			check_accept_entry(sc);
 			VERIFY(sc.flags.flags().none());
@@ -1089,18 +1112,19 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				accept_conn([](int sock) {
 					struct sockaddr_in addr;
-					socklen_t len = sizeof(addr);
-					socketcall(SYS_ACCEPT4, sock, &addr, &len, SOCK_CLOEXEC);
+					set_socklen(sizeof(addr));
+					socketcall(SYS_ACCEPT4, sock, &addr,
+							get_socklen_ptr(), SOCK_CLOEXEC);
 				});
 			}), IgnoreCalls{6})
 			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					auto addr = alloc_struct32<sockaddr_in>();
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(*addr);
-					socketcall32(SYS_ACCEPT4, sock, addr, len, SOCK_CLOEXEC);
+					set_socklen(sizeof(*addr));
+					socketcall32(SYS_ACCEPT4, sock, addr,
+							get_socklen_ptr(), SOCK_CLOEXEC);
 				});
-			}), IgnoreCalls{9})
+			}), IgnoreCalls{8})
 		}, on_entry([](Tracee &, const auto &sc) {
 			check_accept_entry(sc);
 			const auto flags = sc.flags.flags();
@@ -1115,16 +1139,16 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				accept_conn([](int sock) {
 					sockaddr_in ip;
-					socklen_t len = sizeof(ip);
-					int sock2 = accept(sock, (sockaddr*)&ip, &len);
+					set_socklen(sizeof(ip));
+					int sock2 = accept(sock, (sockaddr*)&ip, get_socklen_ptr());
 					syscall(SYS_shutdown, sock2, SHUT_WR);
 				});
 			},
 			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					sockaddr_in ip;
-					socklen_t len = sizeof(ip);
-					int sock2 = accept(sock, (sockaddr*)&ip, &len);
+					set_socklen(sizeof(ip));
+					int sock2 = accept(sock, (sockaddr*)&ip, get_socklen_ptr());
 					syscall32(SyscallNr32::SHUTDOWN, sock2, SHUT_WR);
 				});
 			}))
@@ -1140,16 +1164,16 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				accept_conn([](int sock) {
 					struct sockaddr_in addr;
-					socklen_t len = sizeof(addr);
-					int conn = accept(sock, (sockaddr*)&addr, &len);
+					set_socklen(sizeof(addr));
+					int conn = accept(sock, (sockaddr*)&addr, get_socklen_ptr());
 					socketcall(SYS_SHUTDOWN, conn, SHUT_WR);
 				});
 			}), IgnoreCalls{7})
 			I386_CROSS_ABI(([]() {
 				accept_conn([](int sock) {
 					struct sockaddr_in addr;
-					socklen_t len = sizeof(addr);
-					int conn = accept(sock, (sockaddr*)&addr, &len);
+					set_socklen(sizeof(addr));
+					int conn = accept(sock, (sockaddr*)&addr, get_socklen_ptr());
 
 					socketcall32(SYS_SHUTDOWN, conn, SHUT_WR);
 				});
@@ -1169,8 +1193,8 @@ const std::vector<TestSpecPtr> TESTS{
 				sockaddr_un unix;
 				const auto addrlen = setup_unixaddr(unix);
 				if (bind(sock, (struct sockaddr*)&unix, addrlen) == 0) {
-					socklen_t len = sizeof(unix);
-					syscall(SYS_getsockname, sock, &unix, &len);
+					set_socklen(sizeof(unix));
+					syscall(SYS_getsockname, sock, &unix, get_socklen_ptr());
 				}
 			},
 			I386_CROSS_ABI(([]() {
@@ -1178,9 +1202,8 @@ const std::vector<TestSpecPtr> TESTS{
 				auto unix = alloc_struct32<sockaddr_un>();
 				const auto bind_len = setup_unixaddr(*unix);
 				if (bind(sock, (struct sockaddr*)unix, bind_len) == 0) {
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(struct sockaddr_un);
-					syscall32(SyscallNr32::GETSOCKNAME, sock, unix, len);
+					set_socklen(sizeof(struct sockaddr_un));
+					syscall32(SyscallNr32::GETSOCKNAME, sock, unix, get_socklen_ptr());
 				}
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
@@ -1202,8 +1225,8 @@ const std::vector<TestSpecPtr> TESTS{
 				ip.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
 				if (connect(sock, (struct sockaddr*)&ip, sizeof(ip)) == 0) {
-					socklen_t len = sizeof(ip);
-					syscall(SYS_getpeername, sock, &ip, &len);
+					set_socklen(sizeof(ip));
+					syscall(SYS_getpeername, sock, &ip, get_socklen_ptr());
 				}
 			},
 			I386_CROSS_ABI(([]() {
@@ -1214,9 +1237,8 @@ const std::vector<TestSpecPtr> TESTS{
 				ip->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
 				if (connect(sock, (struct sockaddr*)ip, sizeof(*ip)) == 0) {
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(*ip);
-					syscall32(SyscallNr32::GETPEERNAME, sock, ip, len);
+					set_socklen(sizeof(*ip));
+					syscall32(SyscallNr32::GETPEERNAME, sock, ip, get_socklen_ptr());
 				}
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
@@ -1236,8 +1258,8 @@ const std::vector<TestSpecPtr> TESTS{
 				sockaddr_un unix;
 				const auto addrlen = setup_unixaddr(unix);
 				if (bind(sock, (struct sockaddr*)&unix, addrlen) == 0) {
-					socklen_t len = sizeof(unix);
-					socketcall(SYS_GETSOCKNAME, sock, &unix, &len);
+					set_socklen(sizeof(unix));
+					socketcall(SYS_GETSOCKNAME, sock, &unix, get_socklen_ptr());
 				}
 			}), IgnoreCalls{2})
 			I386_CROSS_ABI(([]() {
@@ -1245,11 +1267,10 @@ const std::vector<TestSpecPtr> TESTS{
 				auto unix = alloc_struct32<sockaddr_un>();
 				const auto bind_len = setup_unixaddr(*unix);
 				if (bind(sock, (struct sockaddr*)unix, bind_len) == 0) {
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(struct sockaddr_un);
-					socketcall32(SYS_GETSOCKNAME, sock, unix, len);
+					set_socklen(sizeof(struct sockaddr_un));
+					socketcall32(SYS_GETSOCKNAME, sock, unix, get_socklen_ptr());
 				}
-			}), IgnoreCalls{5})
+			}), IgnoreCalls{4})
 		}, on_entry([](Tracee &, const auto &sc) {
 			check_getaddr_entry(sc, sizeof(sockaddr_un));
 		}), on_exit([](Tracee &, const auto &sc) {
@@ -1270,8 +1291,8 @@ const std::vector<TestSpecPtr> TESTS{
 				ip.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
 				if (connect(sock, (struct sockaddr*)&ip, sizeof(ip)) == 0) {
-					socklen_t len = sizeof(ip);
-					socketcall(SYS_GETPEERNAME, sock, &ip, &len);
+					set_socklen(sizeof(ip));
+					socketcall(SYS_GETPEERNAME, sock, &ip, get_socklen_ptr());
 				}
 			}), IgnoreCalls{2})
 			I386_CROSS_ABI(([]() {
@@ -1282,11 +1303,10 @@ const std::vector<TestSpecPtr> TESTS{
 				ip->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
 				if (connect(sock, (struct sockaddr*)ip, sizeof(*ip)) == 0) {
-					auto len = alloc_struct32<socklen_t>();
-					*len = sizeof(*ip);
-					socketcall32(SYS_GETPEERNAME, sock, ip, len);
+					set_socklen(sizeof(*ip));
+					socketcall32(SYS_GETPEERNAME, sock, ip, get_socklen_ptr());
 				}
-			}), IgnoreCalls{5})
+			}), IgnoreCalls{4})
 		}, on_entry([](Tracee &, const auto &sc) {
 			check_getaddr_entry(sc, sizeof(sockaddr_in));
 		}), on_exit([](Tracee &, const auto &sc) {
@@ -1306,10 +1326,10 @@ const std::vector<TestSpecPtr> TESTS{
 					unix.sun_family = AF_UNIX;
 					char in_data[128];
 
-					socklen_t addrlen = sizeof(unix);
+					set_socklen(sizeof(unix));
 
 					syscall(SYS_recvfrom, sock, in_data, sizeof(in_data),
-							MSG_NOSIGNAL, (sockaddr*)&unix, &addrlen);
+							MSG_NOSIGNAL, (sockaddr*)&unix, get_socklen_ptr());
 				});
 			},
 			I386_CROSS_ABI(([]() {
@@ -1317,11 +1337,10 @@ const std::vector<TestSpecPtr> TESTS{
 					auto unix = alloc_struct32<sockaddr_un>();
 					unix->sun_family = AF_UNIX;
 					auto in_data = alloc32<char*>(128);
-					auto addrlen = alloc_struct32<socklen_t>();
-					*addrlen = sizeof(*unix);
+					set_socklen(sizeof(*unix));
 
 					syscall32(SyscallNr32::RECVFROM, sock, in_data,
-							128, MSG_NOSIGNAL, unix, addrlen);
+							128, MSG_NOSIGNAL, unix, get_socklen_ptr());
 				});
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
@@ -1336,7 +1355,7 @@ const std::vector<TestSpecPtr> TESTS{
 					sockaddr_un unix;
 					unix.sun_family = AF_UNIX;
 					memcpy(unix.sun_path, UNIX_RECEIVER.data(), UNIX_RECEIVER.size());
-					socklen_t addrlen = 2 + UNIX_RECEIVER.size();
+					const auto addrlen = 2 + UNIX_RECEIVER.size();
 
 					syscall(SYS_sendto, send_sock, SEND_DATA.data(), SEND_DATA.size(),
 							MSG_NOSIGNAL, (sockaddr*)&unix, addrlen);
@@ -1351,7 +1370,7 @@ const std::vector<TestSpecPtr> TESTS{
 					auto send_data = alloc32<char*>(SEND_DATA_SIZE);
 					memcpy(send_data, "testdata", SEND_DATA_SIZE);
 
-					socklen_t addrlen = 2 + UNIX_RECEIVER.size();
+					const auto addrlen = 2 + UNIX_RECEIVER.size();
 
 					syscall32(SyscallNr32::SENDTO, sock, send_data,
 							SEND_DATA_SIZE, MSG_NOSIGNAL, unix, addrlen);
@@ -1390,10 +1409,10 @@ const std::vector<TestSpecPtr> TESTS{
 					char in_data[128];
 					sockaddr_un unix;
 					unix.sun_family = AF_UNIX;
-					socklen_t addrlen = sizeof(unix);
+					set_socklen(sizeof(unix));
 
 					socketcall(SYS_RECVFROM, sock, in_data, sizeof(in_data),
-							MSG_NOSIGNAL, &unix, &addrlen);
+							MSG_NOSIGNAL, &unix, get_socklen_ptr());
 				});
 			}), IgnoreCalls{4})
 			I386_CROSS_ABI(([]() {
@@ -1401,13 +1420,12 @@ const std::vector<TestSpecPtr> TESTS{
 					auto in_data = alloc32<char*>(128);
 					auto unix = alloc_struct32<sockaddr_un>();;
 					unix->sun_family = AF_UNIX;
-					auto addrlen = alloc_struct32<socklen_t>();
-					*addrlen = sizeof(*unix);
+					set_socklen(sizeof(*unix));
 
 					socketcall32(SYS_RECVFROM, sock, in_data, 128,
-							MSG_NOSIGNAL, unix, addrlen);
+							MSG_NOSIGNAL, unix, get_socklen_ptr());
 				});
-			}), IgnoreCalls{8})
+			}), IgnoreCalls{7})
 		}, on_entry([](Tracee &, const auto &sc) {
 			check_recv_entry(sc);
 		}), on_exit([](Tracee &, const auto &sc) {
@@ -1442,7 +1460,7 @@ const std::vector<TestSpecPtr> TESTS{
 					sockaddr_un unix;
 					unix.sun_family = AF_UNIX;
 					memcpy(unix.sun_path, UNIX_RECEIVER.data(), UNIX_RECEIVER.size());
-					socklen_t addrlen = 2 + UNIX_RECEIVER.size();
+					const auto addrlen = 2 + UNIX_RECEIVER.size();
 					socketcall(SYS_SENDTO, send_sock, SEND_DATA.data(), SEND_DATA.size(),
 							MSG_NOSIGNAL, &unix, addrlen);
 				});
@@ -1665,19 +1683,18 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				int val = 1;
-				socklen_t len = sizeof(val);
-				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
-				getsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
+				set_socklen(sizeof(val));
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, get_socklen());
+				getsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = 1;
-				auto len = alloc_struct32<socklen_t>();
-				*len = sizeof(*val);
-				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, *len);
+				set_socklen(sizeof(*val));
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, get_socklen());
 				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET,
-						SO_BROADCAST, val, len);
+						SO_BROADCAST, val, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
@@ -1692,18 +1709,19 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				int val = 1;
-				socklen_t len = sizeof(val);
-				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
-				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, &len);
+				set_socklen(sizeof(val));
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, get_socklen());
+				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST,
+						&val, get_socklen_ptr());
 			}), IgnoreCalls{2})
 			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = 1;
-				auto len = alloc_struct32<socklen_t>();
-				*len = sizeof(*val);
-				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, *len);
-				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, val, len);
+				set_socklen(sizeof(*val));
+				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, val, get_socklen());
+				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST,
+						val, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_BROADCAST, sizeof(int));
@@ -1718,7 +1736,7 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				int val = 1;
-				socklen_t len = sizeof(val);
+				const auto len = sizeof(val);
 				setsockopt(fd, SOL_SOCKET, SO_BROADCAST, &val, len);
 			},
 			I386_CROSS_ABI(([]() {
@@ -1741,7 +1759,7 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				int val = 1;
-				socklen_t len = sizeof(val);
+				const auto len = sizeof(val);
 				socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_BROADCAST, &val, len);
 			}), IgnoreCalls{1})
 			I386_CROSS_ABI(([]() {
@@ -1765,18 +1783,18 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
 				int val = testvalues::PEEK_OFF;
-				socklen_t len = sizeof(val);
-				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
-				getsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, &len);
+				set_socklen(sizeof(val));
+				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, get_socklen());
+				getsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = testvalues::PEEK_OFF;
-				auto len = alloc_struct32<socklen_t>();
-				*len = sizeof(*val);
-				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, val, *len);
-				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, val, len);
+				set_socklen(sizeof(*val));
+				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, val, get_socklen());
+				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF,
+						val, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
@@ -1791,18 +1809,19 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
 				int val = testvalues::PEEK_OFF;
-				socklen_t len = sizeof(val);
-				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
-				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, &val, &len);
+				set_socklen(sizeof(val));
+				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, get_socklen());
+				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF,
+						&val, get_socklen_ptr());
 			}), IgnoreCalls{2})
 			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
 				auto val = alloc_struct32<int>();
 				*val = testvalues::PEEK_OFF;
-				auto len = alloc_struct32<socklen_t>();
-				*len = sizeof(*val);
-				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, val, *len);
-				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, val, len);
+				set_socklen(sizeof(*val));
+				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, val, get_socklen());
+				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF,
+						val, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_PEEK_OFF, sizeof(int));
@@ -1816,7 +1835,7 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
 				int val = testvalues::PEEK_OFF;
-				socklen_t len = sizeof(val);
+				const auto len = sizeof(val);
 				setsockopt(fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
 			},
 			I386_CROSS_ABI(([]() {
@@ -1840,7 +1859,7 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int fd = ::socket(AF_INET, SOCK_DGRAM, 0);
 				int val = testvalues::PEEK_OFF;
-				socklen_t len = sizeof(val);
+				const auto len = sizeof(val);
 				socketcall(SYS_SETSOCKOPT, fd, SOL_SOCKET, SO_PEEK_OFF, &val, len);
 			}), IgnoreCalls{1})
 			I386_CROSS_ABI(([]() {
@@ -1868,19 +1887,19 @@ const std::vector<TestSpecPtr> TESTS{
 					return;
 				}
 				char out[IFNAMSIZ];
-				socklen_t len = IFNAMSIZ;
-				getsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, out, &len);
+				set_socklen(IFNAMSIZ);
+				getsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, out, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
-				auto dev = alloc_struct32<char[IFNAMSIZ]>();
-				auto len = alloc_struct32<socklen_t>();
-				*len = sizeof(*dev);
 				if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE,
 						testvalues::DEV.data(), testvalues::DEV.size()) != 0) {
 					return;
 				}
-				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, dev, len);
+				auto dev = alloc_struct32<char[IFNAMSIZ]>();
+				set_socklen(sizeof(*dev));
+				syscall32(SyscallNr32::GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE,
+						dev, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, IFNAMSIZ);
@@ -1899,8 +1918,9 @@ const std::vector<TestSpecPtr> TESTS{
 					return;
 				}
 				char out[IFNAMSIZ];
-				socklen_t len = IFNAMSIZ;
-				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, out, &len);
+				set_socklen(IFNAMSIZ);
+				socketcall(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE,
+						out, get_socklen_ptr());
 			}), IgnoreCalls{2})
 			I386_CROSS_ABI(([]() {
 				int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
@@ -1909,9 +1929,9 @@ const std::vector<TestSpecPtr> TESTS{
 					return;
 				}
 				auto val = alloc_struct32<char[IFNAMSIZ]>();
-				auto len = alloc_struct32<socklen_t>();
-				*len = IFNAMSIZ;
-				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE, val, len);
+				set_socklen(IFNAMSIZ);
+				socketcall32(SYS_GETSOCKOPT, fd, SOL_SOCKET, SO_BINDTODEVICE,
+						val, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_BINDTODEVICE, IFNAMSIZ);
@@ -2035,15 +2055,16 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int domain;
-				socklen_t len = sizeof(domain);
-				getsockopt(s, SOL_SOCKET, SO_DOMAIN, &domain, &len);
+				set_socklen(sizeof(domain));
+				getsockopt(s, SOL_SOCKET, SO_DOMAIN,
+						&domain, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto domain = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*domain));
+				set_socklen(sizeof(*domain));
 				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN,
-						domain, len);
+						domain, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_DOMAIN, sizeof(int));
@@ -2057,14 +2078,16 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int domain;
-				socklen_t len = sizeof(domain);
-				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN, &domain, &len);
+				set_socklen(sizeof(domain));
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN,
+						&domain, get_socklen_ptr());
 			}), IgnoreCalls{1})
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto domain = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*domain));
-				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN, domain, len);
+				set_socklen(sizeof(*domain));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_DOMAIN,
+						domain, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_DOMAIN, sizeof(int));
@@ -2078,15 +2101,15 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int type;
-				socklen_t len = sizeof(type);
-				getsockopt(s, SOL_SOCKET, SO_TYPE, &type, &len);
+				set_socklen(sizeof(type));
+				getsockopt(s, SOL_SOCKET, SO_TYPE, &type, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto type = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*type));
+				set_socklen(sizeof(*type));
 				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_TYPE,
-						type, len);
+						type, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_TYPE, sizeof(int));
@@ -2100,14 +2123,14 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int type;
-				socklen_t len = sizeof(type);
-				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_TYPE, &type, &len);
+				set_socklen(sizeof(type));
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_TYPE, &type, get_socklen_ptr());
 			}), IgnoreCalls{1})
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto type = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*type));
-				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_TYPE, type, len);
+				set_socklen(sizeof(*type));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_TYPE, type, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_TYPE, sizeof(int));
@@ -2121,15 +2144,15 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int prot;
-				socklen_t len = sizeof(prot);
-				getsockopt(s, SOL_SOCKET, SO_PROTOCOL, &prot, &len);
+				set_socklen(sizeof(prot));
+				getsockopt(s, SOL_SOCKET, SO_PROTOCOL, &prot, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto prot = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*prot));
+				set_socklen(sizeof(*prot));
 				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL,
-						prot, len);
+						prot, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_PROTOCOL, sizeof(int));
@@ -2146,14 +2169,16 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int prot;
-				socklen_t len = sizeof(prot);
-				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL, &prot, &len);
+				set_socklen(sizeof(prot));
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL,
+						&prot, get_socklen_ptr());
 			}), IgnoreCalls{1})
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto prot = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*prot));
-				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL, prot, len);
+				set_socklen(sizeof(*prot));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_PROTOCOL,
+						prot, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_PROTOCOL, sizeof(int));
@@ -2170,15 +2195,15 @@ const std::vector<TestSpecPtr> TESTS{
 			[]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int err;
-				socklen_t len = sizeof(err);
-				getsockopt(s, SOL_SOCKET, SO_ERROR, &err, &len);
+				set_socklen(sizeof(err));
+				getsockopt(s, SOL_SOCKET, SO_ERROR, &err, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto type = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*type));
+				set_socklen(sizeof(*type));
 				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_ERROR,
-						type, len);
+						type, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_ERROR, sizeof(int));
@@ -2192,14 +2217,16 @@ const std::vector<TestSpecPtr> TESTS{
 			I386_ONLY(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				int err;
-				socklen_t len = sizeof(err);
-				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_ERROR, &err, &len);
+				set_socklen(sizeof(err));
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_ERROR,
+						&err, get_socklen_ptr());
 			}), IgnoreCalls{1})
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				auto err = alloc_struct32<int>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*err));
-				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_ERROR, err, len);
+				set_socklen(sizeof(*err));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_ERROR,
+						err, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_ERROR, sizeof(int));
@@ -2215,17 +2242,17 @@ const std::vector<TestSpecPtr> TESTS{
 				setsockopt(s, SOL_SOCKET, SO_LINGER,
 						&testvalues::LINGER, sizeof(testvalues::LINGER));
 				struct linger li;
-				socklen_t len = sizeof(li);
-				getsockopt(s, SOL_SOCKET, SO_LINGER, (void*)&li, &len);
+				set_socklen(sizeof(li));
+				getsockopt(s, SOL_SOCKET, SO_LINGER, (void*)&li, get_socklen_ptr());
 			},
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				setsockopt(s, SOL_SOCKET, SO_LINGER,
 						&testvalues::LINGER, sizeof(testvalues::LINGER));
 				auto linger = alloc_struct32<struct linger>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*linger));
+				set_socklen(sizeof(*linger));
 				syscall32(SyscallNr32::GETSOCKOPT, s, SOL_SOCKET, SO_LINGER,
-						linger, len);
+						linger, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_LINGER, sizeof(struct linger));
@@ -2245,16 +2272,18 @@ const std::vector<TestSpecPtr> TESTS{
 				setsockopt(s, SOL_SOCKET, SO_LINGER,
 						(void*)&testvalues::LINGER, sizeof(testvalues::LINGER));
 				struct linger li;
-				socklen_t len = sizeof(li);
-				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_LINGER, &li, &len);
+				set_socklen(sizeof(li));
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_LINGER,
+						&li, get_socklen_ptr());
 			}), IgnoreCalls{2})
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 				setsockopt(s, SOL_SOCKET, SO_LINGER,
 						&testvalues::LINGER, sizeof(testvalues::LINGER));
 				auto li = alloc_struct32<struct linger>();
-				auto len = alloc_scalar32<socklen_t>(sizeof(*li));
-				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_LINGER, li, len);
+				set_socklen(sizeof(*li));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_LINGER,
+						li, get_socklen_ptr());
 			}))
 		}, on_entry([](Tracee &, const auto &sc) {
 			verify_getsockopt(sc, SOL_SOCKET, SO_LINGER, sizeof(struct linger));

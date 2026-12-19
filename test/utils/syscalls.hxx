@@ -288,6 +288,12 @@ MemoryRangeVector tracee_mem_ranges;
  */
 MemoryRangeVector tracee_32bit_ranges;
 
+/*
+ * whether the current test context is for a 32-bit cross ABI tracing system
+ * call
+ */
+bool test_32bit_cross_abi = false;
+
 [[ maybe_unused ]]
 bool is_valid_variable_ptr(const clues::SystemCall &sc, const clues::ForeignPtr ptr) {
 	if (tracee_mem_ranges.isVariablePointer(ptr))
@@ -663,7 +669,11 @@ void SyscallTest<TEST_ARRAY>::runTrace(
 	std::vector<std::string_view> extra_labels;
 	if (abi != clues::ABI::UNKNOWN && abi != clues::get_default_abi()) {
 		extra_labels.push_back(clues::get_abi_label(abi));
+		test_32bit_cross_abi = true;
+	} else {
+		test_32bit_cross_abi = false;
 	}
+
 	if (!variant.empty()) {
 		extra_labels.push_back(variant);
 	}
