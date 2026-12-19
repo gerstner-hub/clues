@@ -833,6 +833,13 @@ void sockopt_verify_unfilled_filter(const clues::GetFilterSockOptSystemCall &sc)
 	VERIFY(sc.optval.filters().size() == 0);
 }
 
+void sockopt_verify_linger(const clues::item::LingerSockOptBase &opt) {
+	VERIFY(opt.linger());
+	const auto& ling = *opt.linger();
+	VERIFY(ling.isEnabled() == true);
+	VERIFY(ling.time() == std::chrono::seconds{testvalues::LINGER.l_linger});
+}
+
 const std::vector<TestSpecPtr> TESTS{
 	make_spec<clues::SocketSystemCall>(SystemCallNr::SOCKET, Invokers{
 			[]() {
@@ -2259,10 +2266,7 @@ const std::vector<TestSpecPtr> TESTS{
 			VERIFY(!sc.optval.linger());
 		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
-			VERIFY(sc.optval.linger());
-			const auto& ling = *sc.optval.linger();
-			VERIFY(ling.isEnabled() == true);
-			VERIFY(ling.time() == std::chrono::seconds{testvalues::LINGER.l_linger});
+			sockopt_verify_linger(sc.optval);
 		}),
 		"struct linger"
 	),
@@ -2290,12 +2294,52 @@ const std::vector<TestSpecPtr> TESTS{
 			VERIFY(!sc.optval.linger());
 		}), on_exit([](Tracee &, const auto &sc) {
 			VERIFY(sc.hasResultValue());
-			VERIFY(sc.optval.linger());
-			const auto& ling = *sc.optval.linger();
-			VERIFY(ling.isEnabled() == true);
-			VERIFY(ling.time() == std::chrono::seconds{testvalues::LINGER.l_linger});
+			sockopt_verify_linger(sc.optval);
 		}),
 		"getsockopt(struct linger)"
+	),
+	make_spec<clues::SetLingerSockOptSystemCall>(SystemCallNr::SETSOCKOPT, Invokers{
+			[]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_LINGER,
+						(void*)&testvalues::LINGER, sizeof(testvalues::LINGER));
+			},
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto linger = copy_struct32(testvalues::LINGER);
+				set_socklen(sizeof(*linger));
+				syscall32(SyscallNr32::SETSOCKOPT, s, SOL_SOCKET, SO_LINGER,
+						linger, get_socklen());
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_LINGER, sizeof(struct linger));
+			sockopt_verify_linger(sc.optval);
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			sockopt_verify_linger(sc.optval);
+		}),
+		"struct linger"
+	),
+	make_spec<clues::SocketCall_SetLingerSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				socketcall(SYS_SETSOCKOPT, s, SOL_SOCKET, SO_LINGER,
+						&testvalues::LINGER, sizeof(testvalues::LINGER));
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto linger = copy_struct32(testvalues::LINGER);
+				socketcall32(SYS_SETSOCKOPT, s, SOL_SOCKET, SO_LINGER,
+						linger, sizeof(*linger));
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_LINGER, sizeof(struct linger));
+			sockopt_verify_linger(sc.optval);
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			sockopt_verify_linger(sc.optval);
+		}),
+		"setsockopt(struct linger)"
 	),
 };
 

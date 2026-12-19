@@ -140,6 +140,13 @@ T* alloc_struct32() {
 	return alloc32<T*>(sizeof(T));
 }
 
+template <typename T>
+T* copy_struct32(const T &other) {
+	auto ret = alloc_struct32<T>();
+	std::memcpy(ret, &other, sizeof(other));
+	return ret;
+}
+
 [[ maybe_unused ]]
 const char* alloc_str32(const char *s) {
 	const auto len = std::strlen(s) + 1;
