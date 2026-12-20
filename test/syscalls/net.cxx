@@ -840,6 +840,26 @@ void sockopt_verify_linger(const clues::item::LingerSockOptBase &opt) {
 	VERIFY(ling.time() == std::chrono::seconds{testvalues::LINGER.l_linger});
 }
 
+void sockopt_verify_peercreds(const Tracee &tracee, const clues::item::GetPeerCredSockOpt &opt) {
+	VERIFY(opt.data() != std::nullopt);
+	const auto creds = *opt.data();
+	VERIFY(creds.processID() == tracee.pid());
+	VERIFY(creds.userID() == cosmos::proc::get_effective_user_id());
+	VERIFY(creds.groupID() == cosmos::proc::get_effective_group_id());
+}
+
+void with_socketpair(const int family, const int type, std::function<void(int socks[2])> cb) {
+	int socks[2];
+	if (socketpair(family, type, 0, socks) < 0) {
+		return;
+	}
+
+	cb(socks);
+
+	close(socks[0]);
+	close(socks[1]);
+}
+
 const std::vector<TestSpecPtr> TESTS{
 	make_spec<clues::SocketSystemCall>(SystemCallNr::SOCKET, Invokers{
 			[]() {
@@ -2340,6 +2360,57 @@ const std::vector<TestSpecPtr> TESTS{
 			sockopt_verify_linger(sc.optval);
 		}),
 		"setsockopt(struct linger)"
+	),
+	make_spec<clues::GetPeerCredSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				with_socketpair(AF_UNIX, SOCK_DGRAM, [](int socks[2]) {
+					struct ucred creds;
+					set_socklen(sizeof(creds));
+					getsockopt(socks[0], SOL_SOCKET, SO_PEERCRED,
+							(void*)&creds, get_socklen_ptr());
+				});
+			},
+			I386_CROSS_ABI(([]() {
+				with_socketpair(AF_UNIX, SOCK_DGRAM, [](int socks[2]) {
+					auto creds = alloc_struct32<struct ucred>();
+					set_socklen(sizeof(*creds));
+					syscall32(SyscallNr32::GETSOCKOPT, socks[0],
+							SOL_SOCKET, SO_PEERCRED,
+							creds, get_socklen_ptr());
+				});
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_PEERCRED, sizeof(struct ucred));
+		}), on_exit([](Tracee &tracee, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			sockopt_verify_peercreds(tracee, sc.optval);
+		}),
+		"struct ucred"
+	),
+	make_spec<clues::SocketCall_GetPeerCredSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				with_socketpair(AF_UNIX, SOCK_DGRAM, [](int socks[2]) {
+					struct ucred creds;
+					set_socklen(sizeof(creds));
+					socketcall(SYS_GETSOCKOPT, socks[0], SOL_SOCKET, SO_PEERCRED,
+						&creds, get_socklen_ptr());
+				});
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
+				with_socketpair(AF_UNIX, SOCK_DGRAM, [](int socks[2]) {
+					auto creds = alloc_struct32<struct ucred>();
+					set_socklen(sizeof(*creds));
+					socketcall32(SYS_GETSOCKOPT, socks[0], SOL_SOCKET, SO_PEERCRED,
+							creds, get_socklen_ptr());
+				});
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_PEERCRED, sizeof(struct ucred));
+		}), on_exit([](Tracee &tracee, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			sockopt_verify_peercreds(tracee, sc.optval);
+		}),
+		"getsockopt(struct ucred)"
 	),
 };
 
