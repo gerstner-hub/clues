@@ -2412,6 +2412,59 @@ const std::vector<TestSpecPtr> TESTS{
 		}),
 		"getsockopt(struct ucred)"
 	),
+	/*
+	 * TODO:
+	 * Currently only BPF-related socket options use file descriptors.
+	 * Setting up a valid BPF file descriptor is quite complex, thus we
+	 * only test setsockopt with an EBADF return at the moment.
+	 */
+	make_spec<clues::SetFileDescSockOptSystemCall>(SystemCallNr::SETSOCKOPT, Invokers{
+			[]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				int fd = cosmos::to_integral(FIRST_FD);
+				setsockopt(s, SOL_SOCKET, SO_ATTACH_BPF,
+							(void*)&fd, sizeof(fd));
+			},
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto fd = alloc_scalar32<int>(cosmos::to_integral(FIRST_FD));
+				syscall32(SyscallNr32::SETSOCKOPT, s,
+						SOL_SOCKET, SO_ATTACH_BPF,
+						fd, sizeof(*fd));
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_ATTACH_BPF, sizeof(int));
+			VERIFY(sc.optval.value() != std::nullopt);
+			VERIFY(*sc.optval.value() == FIRST_FD);
+		}), on_exit([](Tracee &, const auto &sc) {
+			/* EBADF return */
+			VERIFY(sc.hasErrorCode());
+		}),
+		"fd"
+	),
+	make_spec<clues::SocketCall_SetFileDescSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				int fd = cosmos::to_integral(FIRST_FD);
+				socketcall(SYS_SETSOCKOPT, s, SOL_SOCKET, SO_ATTACH_BPF,
+						&fd, sizeof(fd));
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto fd = alloc_scalar32<int>(cosmos::to_integral(FIRST_FD));
+				socketcall32(SYS_SETSOCKOPT, s, SOL_SOCKET, SO_ATTACH_BPF,
+						fd, sizeof(*fd));
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_ATTACH_BPF, sizeof(int));
+			VERIFY(sc.optval.value() != std::nullopt);
+			VERIFY(*sc.optval.value() == FIRST_FD);
+		}), on_exit([](Tracee &, const auto &sc) {
+			/* EBADF return */
+			VERIFY(sc.hasErrorCode());
+		}),
+		"setsockopt(fd)"
+	),
 };
 
 } // end anon ns
