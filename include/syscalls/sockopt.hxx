@@ -278,7 +278,7 @@ DEF_GET_SOCK_OPT_TYPE(PeerCred, item::GetPeerCredSockOpt, );
  * - SocketOption::ATTACH_REUSEPORT_EBPF (both pass a `bpf()` file desc)
  **/
 DEF_SET_SOCK_OPT_TYPE(FileDesc, item::SetSockOptVal<cosmos::FileNum>,
-		ItemCfg({}, "fd", "int*"));
+		ItemCfg(ItemType::PARAM_IN, "fd", "int*"));
 
 /// GetFileDescSockOptSystemCall retrieves a file descriptor from a socket.
 DEF_GET_SOCK_OPT_TYPE(FileDesc, item::GetSockOptVal<cosmos::FileNum>,
