@@ -573,6 +573,8 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_TYPE, type={addr} → \[SOCK_DGRAM\], optlen={addr} → \[4\]\) = 0 \(success\))",
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_ERROR, errno={addr} → \[EOK\], optlen={addr} → \[4\]\) = 0 \(success\))",
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PROTOCOL, optval=IPPROTO_UDP, optlen={addr} → \[4\]\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_LINGER, linger=\{l_onoff=1, l_linger=12\}, optlen=8\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_LINGER, linger=\{l_onoff=1, l_linger=12\}, optlen={addr} → [8]\) = 0 \(success\))"
 	}},
 #ifdef COSMOS_I386
 	TestSpec{"socket", "socketcall", {
@@ -608,6 +610,8 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_TYPE, optval={addr} → \[SOCK_DGRAM\], optlen={addr} → \[4\]\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_ERROR, optval={addr} → \[EOK\], optlen={addr} → \[4\]\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PROTOCOL, optval=IPPROTO_UDP, optlen={addr} → \[4\]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_LINGER, optval=\{l_onoff=1, l_linger=12\}, optlen=8\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_LINGER, optval=\{l_onoff=1, l_linger=12\}, optlen={addr} → [8]\}\) = 0 \(success\))",
 	}},
 	TestSpec{"getids", "getuid32", {
 		R"(getuid32\(\) = [0-9]+)"
