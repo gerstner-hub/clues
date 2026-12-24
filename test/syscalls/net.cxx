@@ -30,6 +30,8 @@ using SocketPairCB = std::function<void(int, int)>;
 constexpr auto NUM_MULTI_MSGS = 2;
 constexpr auto RECV_BUF_LEN = 1024;
 
+using sock_timeval = clues::item::NewTimeValSockOptBase::sock_timeval;
+
 namespace testvalues {
 	constexpr int PEEK_OFF = 13;
 	std::string DEV{"lo"};
@@ -43,6 +45,7 @@ namespace testvalues {
 	auto socklen32 = alloc_scalar32<socklen_t>();
 #endif
 	canon_timeval old_tv{ .tv_sec = 5, .tv_usec = 68000 };
+	sock_timeval new_tv{ .tv_sec = 0x1FFFFFFFFULL, .tv_usec = 95522};
 }
 
 void set_socklen(socklen_t val) {
@@ -334,14 +337,31 @@ clues::timeval32* get_tv32_rcvtimeo_old() {
 	tv32->tv_usec = (int)testvalues::old_tv.tv_usec;
 	return tv32;
 }
+
+sock_timeval* get_tv32_rcvtimeo_new() {
+	auto tv32 = alloc_struct32<sock_timeval>();
+	*tv32 = testvalues::new_tv;
+	return tv32;
+}
 #endif
 
 template <typename SC>
 void verify_rcvtimeo_old(const SC &sc) {
 	VERIFY(sc.optval.val() != std::nullopt);
-	const auto tv = *sc.optval.val();
+	const auto &tv = *sc.optval.val();
 	VERIFY(tv.tv_sec == testvalues::old_tv.tv_sec);
 	VERIFY(tv.tv_usec == testvalues::old_tv.tv_usec);
+}
+
+template <typename SC>
+void verify_rcvtimeo_new(const SC &sc) {
+	VERIFY(sc.optval.data() != std::nullopt);
+	const auto &tv = *sc.optval.data();
+	VERIFY(tv.tv_sec == testvalues::new_tv.tv_sec);
+	/* the kernel slightly changes the sub-second value based on its
+	 * internal representation, thus be tolerant about what we get back
+	 * here */
+	VERIFY(std::abs(tv.tv_usec - testvalues::new_tv.tv_usec) < 500);
 }
 
 template <bool USE_SOCKETCALL>
@@ -2573,10 +2593,10 @@ const std::vector<TestSpecPtr> TESTS{
 			}), IgnoreCalls{2})
 			I386_CROSS_ABI(([]() {
 				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-				auto tv32 = get_tv32_rcvtimeo_old();
 				setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_OLD,
 							(void*)&testvalues::old_tv,
 							sizeof(testvalues::old_tv));
+				auto tv32 = get_tv32_rcvtimeo_old();
 				set_socklen(sizeof(*tv32));
 				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_RCVTIMEO_OLD,
 						tv32, get_socklen_ptr());
@@ -2588,6 +2608,108 @@ const std::vector<TestSpecPtr> TESTS{
 			verify_rcvtimeo_old(sc);
 		}),
 		"getsockopt(struct timeval* (old))"
+	),
+	make_spec<clues::SetNewTimeValSockOptSystemCall>(SystemCallNr::SETSOCKOPT, Invokers{
+			[]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+							(void*)&testvalues::new_tv,
+							sizeof(testvalues::new_tv));
+			},
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto tv32 = get_tv32_rcvtimeo_new();
+				syscall32(SyscallNr32::SETSOCKOPT, s,
+						SOL_SOCKET, SO_RCVTIMEO_NEW,
+						tv32, sizeof(*tv32));
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_RCVTIMEO_NEW, sizeof(sock_timeval));
+			verify_rcvtimeo_new(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+		}),
+		"struct sock_timeval* (new)"
+	),
+	make_spec<clues::SocketCall_SetNewTimeValSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				socketcall(SYS_SETSOCKOPT, s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+						(void*)&testvalues::new_tv,
+						sizeof(testvalues::new_tv));
+			}), IgnoreCalls{1})
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				auto tv32 = get_tv32_rcvtimeo_new();
+				socketcall32(SYS_SETSOCKOPT, s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+						tv32, sizeof(*tv32));
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_setsockopt(sc, SOL_SOCKET, SO_RCVTIMEO_NEW, sizeof(sock_timeval));
+			verify_rcvtimeo_new(sc);
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+		}),
+		"setsockopt(struct sock_timeval* (new))"
+	),
+	make_spec<clues::GetNewTimeValSockOptSystemCall>(SystemCallNr::GETSOCKOPT, Invokers{
+			[]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+							(void*)&testvalues::new_tv,
+							sizeof(testvalues::new_tv));
+				auto tv_copy = testvalues::new_tv;
+				set_socklen(sizeof(sock_timeval));
+				getsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+						(void*)&tv_copy, get_socklen_ptr());
+			},
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+							(void*)&testvalues::new_tv,
+							sizeof(testvalues::new_tv));
+				auto tv32 = get_tv32_rcvtimeo_new();
+				set_socklen(sizeof(*tv32));
+				syscall32(SyscallNr32::GETSOCKOPT, s,
+						SOL_SOCKET, SO_RCVTIMEO_NEW,
+						tv32, get_socklen_ptr());
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_RCVTIMEO_NEW, sizeof(sock_timeval));
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			verify_rcvtimeo_new(sc);
+		}),
+		"struct sock_timeval* (new)"
+	),
+	make_spec<clues::SocketCall_GetNewTimeValSockOpt>(SystemCallNr::SOCKETCALL, Invokers{
+			I386_ONLY(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+							(void*)&testvalues::new_tv,
+							sizeof(testvalues::new_tv));
+				sock_timeval tv;
+				set_socklen(sizeof(tv));
+				socketcall(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+					&tv, get_socklen_ptr());
+			}), IgnoreCalls{2})
+			I386_CROSS_ABI(([]() {
+				int s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+				setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+							(void*)&testvalues::new_tv,
+							sizeof(testvalues::new_tv));
+				auto tv32 = get_tv32_rcvtimeo_new();
+				set_socklen(sizeof(*tv32));
+				socketcall32(SYS_GETSOCKOPT, s, SOL_SOCKET, SO_RCVTIMEO_NEW,
+						tv32, get_socklen_ptr());
+			}))
+		}, on_entry([](Tracee &, const auto &sc) {
+			verify_getsockopt(sc, SOL_SOCKET, SO_RCVTIMEO_NEW, sizeof(sock_timeval));
+		}), on_exit([](Tracee &, const auto &sc) {
+			VERIFY(sc.hasResultValue());
+			verify_rcvtimeo_new(sc);
+		}),
+		"getsockopt(struct timeval* (new))"
 	),
 };
 
