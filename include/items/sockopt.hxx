@@ -577,7 +577,7 @@ protected: // data
 class NewTimeValSockOptBase {
 public: // types
 
-	/// The raw definition of the structure 64-bit sock_timeval structure.
+	/// The raw definition of the 64-bit sock_timeval structure.
 	/**
 	 * This structure definition is not normally exposed to userspace.
 	 **/
