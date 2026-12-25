@@ -575,6 +575,14 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PROTOCOL, optval=IPPROTO_UDP, optlen={addr} → \[4\]\) = 0 \(success\))",
 		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_LINGER, linger=\{l_onoff=1, l_linger=12\}, optlen=8\) = 0 \(success\))",
 		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_LINGER, linger=\{l_onoff=1, l_linger=12\}, optlen={addr} → [8]\) = 0 \(success\))"
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEERCRED, optval=\{pid={pid}, uid={uid}, gid={gid}\}, optlen={addr} → [12]\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_PEERCRED, optval={addr}, optlen=12\) = 92 \(ENOPROTOOPT\) \(errno\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_ATTACH_BPF, fd={addr} → [10], optlen=4\) = 9 \(EBADF\) \(errno\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_ATTACH_BPF, optval={addr}, optlen={addr} → [4]\) = 92 \(ENOPROTOOPT\) \(errno\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_RCVTIMEO_OLD, optval=\{100s, 1000us\}, optlen=(8|16)\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_RCVTIMEO_OLD, optval=\{100s, 1000us\}, optlen={addr} → [(8|16)]\) = 0 \(success\))",
+		R"(setsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_RCVTIMEO_NEW, optval=\{tv_sec=10, tv_usec=20\}, optlen=16\) = 0 \(success\))",
+		R"(getsockopt\(sockfd={fd}, optlevel=SOL_SOCKET, optname=SO_RCVTIMEO_NEW, optval=\{tv_sec=10, tv_usec=1000\}, optlen={addr} → [16]\) = 0 \(success\))",
 	}},
 #ifdef COSMOS_I386
 	TestSpec{"socket", "socketcall", {
@@ -612,6 +620,14 @@ const std::vector<TestSpec> TEST_SPECS{
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PROTOCOL, optval=IPPROTO_UDP, optlen={addr} → \[4\]\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_LINGER, optval=\{l_onoff=1, l_linger=12\}, optlen=8\}\) = 0 \(success\))",
 		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_LINGER, optval=\{l_onoff=1, l_linger=12\}, optlen={addr} → [8]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEERCRED, optval=\{pid={pid}, uid={uid}, gid={gid}\}, optlen={addr} → [12]\}\) = 0 \{success\})",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_PEERCRED, optval={addr}, optlen=12\}\) = 92 \(ENOPROTOOPT\) \(errno\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_ATTACH_BPF, optval={addr} → [10], optlen=4\}\) = 9 \(EBADF\) \(errno\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_ATTACH_BPF, optval={addr}, optlen={addr} → [4]\}\) = 92 \(ENOPROTOOPT\) \(errno\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_RCVTIMEO_OLD, optval=\{100s, 1000us\}, optlen=8\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_RCVTIMEO_OLD, optval=\{100s, 1000us\}, optlen={addr} → [8]\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_SETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_RCVTIMEO_NEW, optval=\{tv_sec=10, tv_usec=20\}, optlen=16\}\) = 0 \(success\))",
+		R"(socketcall\(call=SYS_GETSOCKOPT, args=\{sockfd={fd}, level=SOL_SOCKET, optname=SO_RCVTIMEO_NEW, optval=\{tv_sec=10, tv_usec=1000\}, optlen={addr} → [16]\}\) = 0 \(success\))",
 	}},
 	TestSpec{"getids", "getuid32", {
 		R"(getuid32\(\) = [0-9]+)"

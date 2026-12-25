@@ -152,9 +152,8 @@ void sol_socket() {
 	set_sock_int_opt(s, SO_PROTOCOL, IPPROTO_IP);
 
 	set_sock_int_opt(s, SO_REUSEPORT, 1);
-	setsockopt(s, SOL_SOCKET, SO_ATTACH_REUSEPORT_CBPF, &fprog, sizeof(fprog));
-	len = sizeof(fprog);
-	getsockopt(s, SOL_SOCKET, SO_ATTACH_REUSEPORT_CBPF, &fprog, &len);
+	set_sock_opt(s, SO_ATTACH_REUSEPORT_CBPF, fprog);
+	get_sock_opt(s, SO_ATTACH_REUSEPORT_CBPF, fprog);
 
 	set_sock_int_opt(s, SO_ATTACH_REUSEPORT_EBPF, 10);
 	get_sock_int_opt(s, SO_ATTACH_REUSEPORT_EBPF);
@@ -162,16 +161,14 @@ void sol_socket() {
 	canon_timeval tv;
 	tv.tv_sec = 100;
 	tv.tv_usec = 1000;
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_OLD, &tv, sizeof(tv));
-	len = sizeof(tv);
-	getsockopt(s, SOL_SOCKET, SO_RCVTIMEO_OLD, &tv, &len);
+	set_sock_opt(s, SO_RCVTIMEO_OLD, tv);
+	get_sock_opt(s, SO_RCVTIMEO_OLD, tv);
 
 	clues::timespec64 ts;
 	ts.tv_sec = 10;
 	ts.tv_nsec = 20;
-	setsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW, &ts, sizeof(ts));
-	len = sizeof(ts);
-	getsockopt(s, SOL_SOCKET, SO_RCVTIMEO_NEW, &ts, &len);
+	set_sock_opt(s, SO_RCVTIMEO_NEW, ts);
+	get_sock_opt(s, SO_RCVTIMEO_NEW, ts);
 
 	set_sock_int_opt(s, SO_BUF_LOCK, SOCK_RCVBUF_LOCK);
 	get_sock_int_opt(s, SO_BUF_LOCK);
